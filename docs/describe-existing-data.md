@@ -41,6 +41,22 @@ scale, and untick columns you won't share. You also define each construct and li
   pre-selected. Studies that used the same instrument are connected more
   closely still.
 
+**The same item gets the same metadata in every study.** Your file's column
+headers stay as they are (the data dictionary records them), but the HuMeta
+metadata is shared:
+
+* For a group linked to a Library instrument, you confirm which item each
+  column is (HuMeta guesses from the header). Each column then gets the
+  instrument's standard name and metadata code, such as `sbm_q01`, so every
+  study that used that item describes it identically, whatever its own header
+  was (`SB_1`, `Q14`, ...).
+* An item whose wording matches a variable already in the HuMeta variable
+  catalog is offered that variable's name and code. Untick it if it isn't the
+  same item.
+* Optionally, download a copy of your data with only the included columns,
+  renamed to the HuMeta names (made in your session, nothing kept). Sharing
+  that copy makes the files match too, not just the metadata.
+
 Each link becomes a keyword for your deposit (`humeta:construct:...`,
 `humeta:instrument:...`), which is how the HuMeta Library and Module 6 find
 related data. You also name the points
