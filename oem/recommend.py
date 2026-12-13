@@ -334,7 +334,7 @@ def pr_description(rec: dict) -> str:
                      "the app, psych or lavaan in the R script), with tests", "Results checked against a published example"]
     elif rec["recommendation"] == "additions":
         doi = rec.get("dataset_doi")
-        lines = [f"**Library additions from a published dataset:** {rec['name']}"
+        lines = [f"**Library additions from an existing dataset:** {rec['name']}"
                  + (f" (https://doi.org/{doi})" if doi else ""),
                  "Paper: " + ", ".join(f"https://doi.org/{d}" for d in rec.get("paper_dois", [])) if rec.get("paper_dois") else "",
                  ("**New constructs**\n\n| Construct | Definition | Variables |\n|---|---|---|\n"

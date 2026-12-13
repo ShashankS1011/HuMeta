@@ -1,6 +1,6 @@
 # Copyright (C) 2026 Julie C. Libarkin
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Module 7: from a published dataset (and its paper) to HuMeta metadata."""
+"""Module 7: from existing data (and its paper or report) to HuMeta metadata."""
 from __future__ import annotations
 
 import csv

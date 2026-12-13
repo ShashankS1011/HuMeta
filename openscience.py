@@ -38,6 +38,12 @@ if "session_instruments" not in st.session_state:
 
 # Engine selection sidebar routing
 st.session_state.setdefault("app_mode", ABOUT)
+# Links can open a module directly: humeta.streamlit.app/?module=7 (once per session, so the sidebar still works)
+if "module" in st.query_params and not st.session_state.get("_opened_from_link"):
+    st.session_state["_opened_from_link"] = True
+    wanted = f"{st.query_params['module']}."
+    st.session_state["app_mode"] = next((m for info in PARTS.values() for m in info["modules"] if m.startswith(wanted)),
+                                        st.session_state["app_mode"])
 with st.sidebar:
     st.button(ABOUT, key="nav_about", use_container_width=True, on_click=navigate_to_module, args=(ABOUT,),
               type="primary" if st.session_state["app_mode"] == ABOUT else "secondary")
@@ -173,7 +179,7 @@ PAGES = {
     "4. Deposit Data in the STEMEd+ Commons Library": data_repository.render,
     "5. Descriptive & Scale Analytics": analytics.render,
     "6. Find Related Data": published_viewer.render,
-    "7. Describe Published Data": published_data.render,
+    "7. Describe Existing Data": published_data.render,
 }
 
 if app_mode in PAGES:

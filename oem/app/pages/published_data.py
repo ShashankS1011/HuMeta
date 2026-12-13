@@ -1,9 +1,9 @@
 # Copyright (C) 2026 Julie C. Libarkin
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Module 7: Describe Published Data.
+"""Module 7: Describe Existing Data.
 
-For a study that is already published but whose dataset has little or no metadata: upload the data file and the
-paper, review HuMeta's proposals for every column, and download the metadata package. New constructs, instruments
+For data already collected, published or not, that has little or no metadata: upload the data file and, if there is
+one, the paper or report, review HuMeta's proposals for every column, and download the metadata package. New constructs, instruments
 and scales can then be suggested to the HuMeta Library. The engine is oem.published; nothing leaves the session
 except a Library suggestion, which carries metadata only.
 """
@@ -42,10 +42,11 @@ def _profile():
 
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
-    st.title("7. Describe Published Data")
+    st.title("7. Describe Existing Data")
     st.markdown(
-        "Already published a study, but the dataset has little or no description? Upload the **data file** and the "
-        "**paper**. HuMeta proposes a name, label, construct, response scale and item wording for every column; you "
+        "Already have data? Use this module for any study whose data are already collected: **published or not**, "
+        "including finished studies still being written up and theses. Upload the **data file** and, if there is one, "
+        "the **paper or report**. HuMeta proposes a name, label, construct, response scale and item wording for every column; you "
         "check each one; and you download metadata to deposit with the data. Anything new (constructs, instruments, "
         "scales) can then go to the HuMeta Library for review.")
     st.info("🔒 Your files stay in this session. HuMeta doesn't store them or send them anywhere. A Library "
@@ -81,8 +82,10 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.caption("Other sheets (" + ", ".join(s for s in sheets if s != sheet) + "): describe them in the README, or "
                    "come back and choose them here.")
 
-    st.header("Step 2 · The paper")
-    paper = st.file_uploader("Paper (PDF, recommended)", type=["pdf"], key=K + "paper")
+    st.header("Step 2 · The paper or report")
+    st.caption("Not published yet? Use a draft, thesis chapter, report, or the survey itself: anything with the item "
+               "wording. Or skip this step and type the wording in Step 4.")
+    paper = st.file_uploader("Paper or report (PDF, recommended)", type=["pdf"], key=K + "paper")
     text = PD.paper_text(paper.getvalue()) if paper else ""
     pasted = st.text_area("No PDF, or a scanned one? Paste the item wording here instead (optional): for example, the "
                           "table listing your survey items.", key=K + "pasted", height=100)
@@ -179,16 +182,16 @@ def _study_form(facts: dict, n_rows: int) -> dict:
         label, [None] + [t["id"] for t in p.vocab(vocab)], key=K + key,
         index=([None] + [t["id"] for t in p.vocab(vocab)]).index(default) if default else 0,
         format_func=lambda t: "Choose..." if t is None else p.label(vocab, t))
-    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: <your paper's title>")
+    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: <your study's title>")
     authors = st.text_area("Authors *, one per line: Family, Given; ORCID iD (optional)", key=K + "authors",
                            placeholder="Libarkin, Julie C.; 0000-0003-2741-2737", height=90)
     c1, c2, c3 = st.columns(3)
-    year = c1.number_input("Year published", 1950, 2100, value=None, step=1, key=K + "year")
+    year = c1.number_input("Year (of the data)", 1950, 2100, value=None, step=1, key=K + "year")
     publisher = c2.text_input("Where the data are (publisher)", value="Knowledge Commons", key=K + "publisher")
     sample = c3.number_input("Number of participants", 0, value=facts.get("sample_size") or n_rows, step=1, key=K + "n")
     c1, c2 = st.columns(2)
     dataset_doi = c1.text_input("Dataset DOI (if it has one)", key=K + "ddoi", placeholder="10.17613/...")
-    paper_doi = c2.text_input("Paper DOI", value=facts.get("doi", ""), key=K + "pdoi")
+    paper_doi = c2.text_input("Paper DOI (if published)", value=facts.get("doi", ""), key=K + "pdoi")
     others = [d for d in facts.get("dois", []) if d not in (paper_doi, dataset_doi)]
     sources = st.multiselect("DOIs of scales or works the data draw on (found in the paper)", others, default=[],
                              key=K + "sources")

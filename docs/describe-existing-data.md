@@ -1,7 +1,8 @@
-# Describe Published Data (Module 7)
+# Describe Existing Data (Module 7)
 
-For a study that is already published but whose dataset has little or no
-description. You bring the data and the paper; HuMeta proposes metadata for
+For data you already have: any study whose data are collected, **published or
+not**, including finished studies still being written up and theses. You bring
+the data and, if there is one, the paper or report; HuMeta proposes metadata for
 every column; you check it; you download files to deposit with the data.
 
 ## What you upload
@@ -9,8 +10,8 @@ every column; you check it; you download files to deposit with the data.
 | What | Needed? | Details |
 |---|---|---|
 | **Your data file** | Required | CSV or Excel (.xlsx). One row per participant (or per unit, such as a drawing or a school), with the column names in the first row. An Excel file can have several sheets; you choose the one to describe. Summary rows (totals, percentages) are spotted and left out of the counts. |
-| **The paper** | Recommended | A PDF of the article or preprint. HuMeta looks in it for the wording of your survey items, the DOIs of the scales they came from, the article's DOI, the sample size, and the ethics review. Scanned PDF, or no PDF? Paste the table of items instead. |
-| **A few facts** | Required | Title, authors (ORCID iDs optional), year, the paper's and dataset's DOIs, who took part, and how ethics review, consent and sharing were handled. HuMeta fills in what it can from the paper. |
+| **The paper or report** | Recommended | A PDF of the article, preprint, draft, thesis, or report, or the survey itself, published or not. HuMeta looks in it for the wording of your survey items, the DOIs of the scales they came from, the article's DOI (if published), the sample size, and the ethics review. Scanned PDF, or no PDF? Paste the table of items instead. |
+| **A few facts** | Required | Title, authors (ORCID iDs optional), year, DOIs for the paper and dataset (only if they have them), who took part, and how ethics review, consent and sharing were handled. HuMeta fills in what it can from the paper. |
 
 Your files stay in your browser session. HuMeta doesn't store them or send them
 anywhere.
@@ -70,12 +71,15 @@ with your DOIs and HuMeta keywords filled in.
    reduced or restricted version if the README lists variables that could
    identify people.
 3. **Upload three files next to your data**: `README.md`,
-   `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge Commons: open
-   the dataset's record, choose **New version** (or **Edit** if it isn't
-   published yet), upload the files, keep the data file, and publish.
+   `data-dictionary.csv`, and `ddi-codebook.xml`. Already deposited? On
+   Knowledge Commons, open the dataset's record, choose **New version** (or
+   **Edit** if it isn't published yet), upload the files, keep the data file,
+   and publish. Not deposited yet, published or not? Start a deposit in the
+   STEMEd+ Data collection with the data and these three files; it gives the
+   data a DOI to cite in your paper.
 4. **Fill in the record's form.** Use the README's *About the data* text as
-   the description; add the paper's DOI under **Related works** as *Is
-   supplement to*; add the HuMeta keywords (`humeta:construct:...`) under
+   the description; add the paper's DOI (once it is out) under **Related works** as
+   *Is supplement to*; add the HuMeta keywords (`humeta:construct:...`) under
    **Keywords**, so HuMeta links the data to other studies.
 5. **Put it in the STEMEd+ Commons Library** Data collection, if it isn't
    there yet, so Module 6 lists it beside related datasets.

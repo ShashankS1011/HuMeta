@@ -1,8 +1,9 @@
 # Copyright (C) 2026 Julie C. Libarkin
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Describe a published dataset: from a data file (and its paper) to HuMeta metadata.
+"""Describe existing data: from a data file (and its paper or report) to HuMeta metadata.
 
-A researcher uploads the data file (CSV or Excel) and, if they have it, the paper. HuMeta then:
+For data already collected, published or not. A researcher uploads the data file (CSV or Excel) and, if there is one,
+the paper or report. HuMeta then:
 
 1. reads every column and works out what kind of data it holds (:func:`profile_columns`): an ID, a Likert-type
    item, a 0/1 checklist or code, a number, a category, or free text, and which rows look like summaries;
@@ -59,12 +60,13 @@ WHAT_TO_UPLOAD = [
     ("Your data file", "required",
      "CSV or Excel (.xlsx), one row per participant (or per unit, such as a drawing or a school), with the column "
      "names in the first row. Excel files can have several sheets; you choose the one to describe."),
-    ("The paper", "recommended",
-     "A PDF of the published article or preprint. HuMeta looks in it for the wording of your survey items, the "
-     "scales they came from, and the article's DOI. Without it, you type the item wording yourself."),
+    ("The paper or report", "recommended",
+     "A PDF of the article, preprint, draft, thesis, or report, or the survey itself: published or not. HuMeta looks "
+     "in it for the wording of your items, the scales they came from, and the article's DOI. Without it, you type the "
+     "item wording yourself."),
     ("A few facts about the study", "required",
-     "Title, authors, year, the paper's and the dataset's DOIs (if they have them), who took part, and how consent "
-     "and ethics review were handled. HuMeta fills in what it can from the paper."),
+     "Title, authors, year, DOIs for the paper and dataset (only if they have them), who took part, and how consent "
+     "and ethics review were handled. HuMeta fills in what it can from the paper or report."),
 ]
 WHAT_YOU_GET = [
     ("START-HERE.md", "What to do with these files, step by step. For you; don't upload it."),
@@ -591,13 +593,15 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
          "rows. If the README lists variables that could identify people, share a version without them or restrict "
          "access to the files."),
         ("Upload three files next to your data",
-         f"On {record}, add `README.md`, `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge Commons: open the "
-         "record, choose **New version** (or **Edit** if it isn't published yet), upload the files, keep the data file, "
-         "and publish. No record yet? "
-         f"[Start a deposit in the STEMEd+ Data collection]({datasets.DATA_DEPOSIT_URL}) and upload the data with them."),
+         f"Already deposited? On {record}, add `README.md`, `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge "
+         "Commons: open the record, choose **New version** (or **Edit** if it isn't published yet), upload the files, "
+         "keep the data file, and publish. Not deposited yet (published or not)? "
+         f"[Start a deposit in the STEMEd+ Data collection]({datasets.DATA_DEPOSIT_URL}) and upload the data with these "
+         "three files; the deposit gives the data a DOI to cite in your paper."),
         ("Fill in the record's form",
-         "Paste the README's *About the data* text as the description. Under **Related works**, add the paper's DOI"
-         + (f" ({', '.join(papers)})" if papers else "") + " as *Is supplement to*. "
+         "Paste the README's *About the data* text as the description. "
+         + (f"Under **Related works**, add the paper's DOI ({', '.join(papers)}) as *Is supplement to*. " if papers
+            else "Once the paper is out, add its DOI under **Related works** as *Is supplement to*. ")
          + ("Under **Keywords**, add these exactly; they link your data to other studies of the same constructs and "
             "instruments in HuMeta: " + ", ".join(f"`{k}`" for k in keywords) + "." if keywords
             else "Tip: linking a construct to a HuMeta Library construct (Step 4) gives you HuMeta keywords that connect "
