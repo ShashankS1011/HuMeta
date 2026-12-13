@@ -369,7 +369,68 @@ def suggest(df: pd.DataFrame, text: str = "", lib: Library | None = None) -> lis
         new = f"Checklist or codes: {first}" + (f" ... {last}" if len(members) > 1 else "")
         for r in members:
             r["construct"] = new
+    name_other_columns(rows)
     return rows
+
+
+#: What a run of answer columns is about, from words in its column names (checked nearest column first)
+GROUPS = [
+    ("gender", "Gender", re.compile(r"\b(male|female|man|woman|men|women|transgender|non-?binary|gender|genderqueer|"
+                                    r"agender|two-?spirit)\b", re.I)),
+    ("race_ethnicity", "Race and ethnicity", re.compile(
+        r"\b(race|ethnic\w*|white|caucasian|black|african|asian|latin[oax(]*\w*|hispanic|hipanic|hawaiian|pacific|"
+        r"american indian|alaska\w*|native|middle eastern)\b", re.I)),
+    ("college", "College or major", re.compile(
+        r"\b(college|school of|major|department|undecided|undeclared|business|buisness|engineering|education|"
+        r"agriculture|natural resources|arts|letters|humanities|social science|natural science|nursing|"
+        r"communication|music|medicine)\b", re.I)),
+    ("language", "Language", re.compile(r"\b(english|spanish|language|mandarin|arabic|french)\b", re.I)),
+    ("year", "Year in school", re.compile(r"\b(freshman|sophomore|junior|senior|first-?year|graduate student)\b", re.I)),
+]
+OTHER = re.compile(r"^\s*(other|prefer to self-?describe|self-?describe|not listed)\b", re.I)
+
+
+def other_group(rows: list[dict], i: int) -> tuple[str, str] | None:
+    """(name part, label) of what an "Other" column at ``rows[i]`` belongs to, from the columns just before it.
+
+    Checks the two nearest columns before it (skipping other "Other" columns) for a name or standard variable that
+    says what the group is; falls back to the nearest column's own name."""
+    previous = [r for r in reversed(rows[max(0, i - 6):i]) if not OTHER.match(r["original"])]
+    for r in previous[:2]:  # the nearest two columns decide
+        if r.get("standard", "").startswith("race_eth"):
+            return "race_ethnicity", "Race and ethnicity"
+        for key, label, pattern in GROUPS:
+            if pattern.search(r["original"]):
+                return key, label
+    if previous:
+        near = previous[0]["label"] or previous[0]["original"]
+        return naming.slugify(near, 20) or "previous", f"after {near}"
+    return None
+
+
+def name_other_columns(rows: list[dict]) -> None:
+    """Name each "Other" column by the group it follows: 'Other' after 'Male' -> other_gender, "Other: gender"."""
+    used = {r["name"] for r in rows}
+    for i, r in enumerate(rows):
+        if r.get("standard") or not OTHER.match(r["original"]):
+            continue
+        group = other_group(rows, i)
+        if not group:
+            continue
+        key, label = group
+        used.discard(r["name"])
+        name = naming.slugify(f"other_{key}", naming.MAX_LENGTH)
+        if name in used:
+            name = naming.deduplicate(list(used) + [name])[-1]
+        used.add(name)
+        r["name"] = name
+        r["label"] = f"Other: {label[0].lower() + label[1:] if not label.startswith('after') else label}"
+        before = rows[i - 1] if i else None
+        if before and before.get("construct") and before["construct"] != "Standard variable" and \
+                before.get("kind") == r.get("kind"):
+            r["construct"] = before["construct"]  # stays with its checklist
+        elif r.get("construct") in ("", "Other measures", "Free-text answers") or before is None:
+            r["construct"] = label if not label.startswith("after") else r["construct"]
 
 
 def _observed(col: Column) -> str:

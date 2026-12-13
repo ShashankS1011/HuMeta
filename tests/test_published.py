@@ -253,3 +253,18 @@ def test_repeated_headers_are_told_apart(kind, lib):
     files = P.build_package(suggestions, study(), lib)
     assert "Other (3)" in files["crosswalk.csv"].decode()
     assert P.renamed_data(df, P.standardize(suggestions, study(), lib))
+
+
+def test_other_columns_are_named_by_the_group_they_follow(lib):
+    header = ["ID", "Male", "Female", "Transgender", "Other", "White/ Caucasian", "Asian/ Asian American", "Other",
+              "Agriculture and Natural Resources", "Education", "Other", "Undecided", "Dog", "Cat", "Other"]
+    rows = [[str(i)] + ["1" if (i + j) % 2 else "" for j in range(14)] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    df = P.read_table("data.csv", buf.getvalue().encode())["data"]
+    s = {r["original"]: r for r in P.suggest(df, "", lib)}
+    assert s["Other"]["name"] == "other_gender" and s["Other"]["label"] == "Other: gender"
+    assert s["Other (2)"]["name"] == "other_race_ethnicity"
+    assert s["Other (3)"]["name"] == "other_college"
+    assert s["Other (4)"]["name"] == "other_cat" and s["Other (4)"]["label"] == "Other: after Cat"
+    assert s["Other"]["construct"] == s["Transgender"]["construct"]  # stays with its checklist
