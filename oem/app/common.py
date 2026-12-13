@@ -530,8 +530,12 @@ def open_feedback_issue(issue: "feedback.Issue") -> str:
         return f"❌ Could not send feedback: {git_error}"
 
 
+#: The HuMeta page on stemedplus.org: what HuMeta is for, and how people take part
+HUMETA_PAGE = "https://stemedplus.org/humeta/"
+
 BETA_NOTICE = (
     "🧪 **Beta: an early release.** HuMeta is being built with researchers, so some parts are rough and will change. "
+    f"New here? [Read what HuMeta is for and how you can help shape it]({HUMETA_PAGE}). "
     "Your work stays with you: the portal keeps no database, and a dataset you upload is held only for your browser "
     "session. Something confusing, broken, or missing for your field? Use **Send feedback about this page** at the "
     "bottom of any page, or **Suggest an idea for HuMeta** in the sidebar. No GitHub account needed."

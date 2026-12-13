@@ -10,7 +10,7 @@ from __future__ import annotations
 import streamlit as st
 import json
 from oem import feedback
-from oem.app.common import (ABOUT, PARTS, render_beta_banner, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
+from oem.app.common import (ABOUT, HUMETA_PAGE, PARTS, render_beta_banner, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
 from oem.app.pages import (
     analytics,
     data_repository,
@@ -114,6 +114,7 @@ with st.sidebar:
                "[Terms of service](https://stemedplus.github.io/HuMeta/terms/)")
 
     st.divider()
+    st.markdown(f"📖 **[About HuMeta and how to take part]({HUMETA_PAGE})**")
     st.caption("💬 Trying the app? Use **Send feedback about this page** at the bottom of any page, or share an "
                "idea about HuMeta as a whole here. No GitHub account needed.")
     render_feedback_box(feedback.OVERALL, title="💡 Suggest an idea for HuMeta", divider=False, kind="idea")
