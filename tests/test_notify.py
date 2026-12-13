@@ -66,9 +66,9 @@ def test_decisions(monkeypatch):
     _no_api(monkeypatch, comments=[{"author_association": "OWNER", "user": {"type": "User"}, "body": "Thanks, added."}])
     pr = {"number": 3, "title": "Instrument recommendation: GCI", "html_url": "u", "merged": True,
           "body": 'x <!-- humeta-credit {"name": "Ana"} -->'}
-    _, subject, text = S.compose("pull_request_target", {"action": "closed", "pull_request": pr})
+    _, subject, text = S.compose("pull_request", {"action": "closed", "pull_request": pr})
     assert "accepted" in subject and "Thanks, added." in text and "Contributors page" in text
-    _, subject, text = S.compose("pull_request_target", {"action": "closed", "pull_request": dict(pr, merged=False, body="x")})
+    _, subject, text = S.compose("pull_request", {"action": "closed", "pull_request": dict(pr, merged=False, body="x")})
     assert "reviewed" in subject and "not be added" in text and "Contributors" not in text
     issue = {"number": 4, "title": "[Module 2] idea", "html_url": "u", "state_reason": "not_planned", "body": ""}
     _, subject, _ = S.compose("issues", {"action": "closed", "issue": issue})
