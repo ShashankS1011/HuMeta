@@ -293,3 +293,18 @@ def test_other_means_an_other_answer_not_any_name_starting_with_other():
         assert P.OTHER.match(h), h
     for h in ("Other Inside", "Others in my class", "Otherwise"):
         assert not P.OTHER.match(h), h
+
+
+def test_other_takes_the_group_name_the_researcher_gives(lib):
+    header = ["ID", "To relax", "To have fun", "Other", "Age"]
+    rows = [[str(i), "1" if i % 2 else "", "1", "" if i % 3 else "1", "20"] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    rows = P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)
+    other = next(r for r in rows if r["original"] == "Other")
+    assert other["name"] == "other"  # nothing in the headers says what the list is about
+    for r in rows:
+        if r["construct"].startswith("Checklist or codes"):
+            r["construct"] = "Outdoor motivations"  # the researcher names the group
+    other = next(r for r in P.standardize(rows, study(), lib) if r["original"] == "Other")
+    assert other["name"] == "other_outdoor_motivations" and other["label"] == "Other: outdoor motivations"

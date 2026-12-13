@@ -477,6 +477,7 @@ def name_other_columns(rows: list[dict]) -> None:
             name = naming.deduplicate(list(used) + [name])[-1]
         used.add(name)
         r["name"] = name
+        r["auto_other"] = name if not key else ""  # named later from the group, once the researcher names it
         r["label"] = f"Other: {label[0].lower() + label[1:] if not label.startswith('after') else label}"
         before = rows[i - 1] if i else None
         if before and before.get("construct") and before["construct"] != "Standard variable" and \
@@ -564,6 +565,16 @@ def standardize(rows: list[dict], study: dict, lib: Library) -> list[dict]:
     * a column linked to a Library instrument and given its item number gets the instrument's standard item name;
     * a column the researcher matched to a variable already in the catalog ("same item as in another study") gets
       that variable's name and metadata code."""
+    used = {r["name"] for r in rows if r.get("include")}
+    for r in rows:  # an unnamed group's "Other" takes the group's name once the researcher gives it one
+        construct = (r.get("construct") or "").strip()
+        if r.get("include") and r.get("auto_other") and r["name"] == r["auto_other"] and construct and \
+                not construct.startswith("Checklist or codes"):
+            name = naming.slugify(f"other_{construct}", naming.MAX_LENGTH)
+            if name not in used:
+                used.discard(r["name"])
+                used.add(name)
+                r["name"], r["label"] = name, f"Other: {construct[0].lower() + construct[1:]}"
     instruments = study.get("shared_instruments") or {}
     numbers = study.get("item_numbers") or {}
     same = study.get("same_as") or {}
