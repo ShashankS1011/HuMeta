@@ -27,6 +27,12 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         "are required; the rest are folded under **More details**. Everything is saved to your project file; the app "
         "keeps no copy."
     )
+    with st.container(border=True):
+        c1, c2 = st.columns([3, 1], vertical_alignment="center")
+        c1.markdown("📚 **Already published your study?** Upload the dataset and the paper in **Module 7**, and HuMeta "
+                    "describes every variable for you, so your published data can connect with other studies.")
+        c2.button("Go to Module 7 →", key="module1_to_module7", on_click=navigate_to_module,
+                  args=("7. Describe Published Data",), use_container_width=True)
 
     record = current_record()
     with st.expander("Import a saved study profile (HuMeta JSON file)", expanded=False):
