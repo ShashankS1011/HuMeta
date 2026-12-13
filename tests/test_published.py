@@ -266,5 +266,30 @@ def test_other_columns_are_named_by_the_group_they_follow(lib):
     assert s["Other"]["name"] == "other_gender" and s["Other"]["label"] == "Other: gender"
     assert s["Other (2)"]["name"] == "other_race_ethnicity"
     assert s["Other (3)"]["name"] == "other_college"
-    assert s["Other (4)"]["name"] == "other_cat" and s["Other (4)"]["label"] == "Other: after Cat"
+    assert s["Other (4)"]["name"] == "other" and s["Other (4)"]["label"] == "Other: after Cat"
     assert s["Other"]["construct"] == s["Transgender"]["construct"]  # stays with its checklist
+
+
+
+def test_side_by_side_checkboxes_split_into_groups(lib):
+    header = ["ID", "Male", "Female", "Transgender", "Other", "White/ Caucasian", "Asian/ Asian American", "Other",
+              "Agriculture and Natural Resources", "Eli Broad College of Buisness", "Other", "Undecided", "River",
+              "Plants", "Animals"]
+    rows = [[str(i)] + ["1" if (i + j) % 2 else "" for j in range(14)] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    s = {r["original"]: r for r in P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)}
+    assert {s[c]["construct"] for c in ("Male", "Female", "Transgender", "Other")} == {"Gender"}
+    assert s["White/ Caucasian"]["construct"] == "Standard variable"
+    assert s["Other (2)"]["construct"] == "Race and ethnicity" and s["Other (2)"]["name"] == "other_race_ethnicity"
+    assert {s[c]["construct"] for c in ("Agriculture and Natural Resources", "Eli Broad College of Buisness",
+                                        "Other (3)", "Undecided")} == {"College or major"}
+    assert {s[c]["construct"] for c in ("River", "Plants", "Animals")} == {"Checklist or codes: River ... Animals"}
+
+
+def test_other_means_an_other_answer_not_any_name_starting_with_other():
+    for h in ("Other", "Other (2)", "Other:", "Other (please specify)", "Other - specify", "Not listed",
+              "Prefer to self-describe"):
+        assert P.OTHER.match(h), h
+    for h in ("Other Inside", "Others in my class", "Otherwise"):
+        assert not P.OTHER.match(h), h

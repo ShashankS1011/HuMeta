@@ -359,16 +359,7 @@ def suggest(df: pd.DataFrame, text: str = "", lib: Library | None = None) -> lis
             "observed": _observed(col),
             "standard": standard,
         })
-    # name each run of 0/1 columns by its first and last column, e.g. "Checklist: To Relax ... To reduce Tension"
-    runs: dict[str, list[dict]] = {}
-    for r in rows:
-        if r["construct"].startswith("Checklist or codes starting at"):
-            runs.setdefault(r["construct"], []).append(r)
-    for label, members in runs.items():
-        first, last = members[0]["label"][:28], members[-1]["label"][:28]
-        new = f"Checklist or codes: {first}" + (f" ... {last}" if len(members) > 1 else "")
-        for r in members:
-            r["construct"] = new
+    split_checklists(rows)
     name_other_columns(rows)
     return rows
 
@@ -387,7 +378,9 @@ GROUPS = [
     ("language", "Language", re.compile(r"\b(english|spanish|language|mandarin|arabic|french)\b", re.I)),
     ("year", "Year in school", re.compile(r"\b(freshman|sophomore|junior|senior|first-?year|graduate student)\b", re.I)),
 ]
-OTHER = re.compile(r"^\s*(other|prefer to self-?describe|self-?describe|not listed)\b", re.I)
+#: An "Other" answer column: "Other", "Other (2)", "Other:", "Other (please specify)", "Not listed"; not "Other Inside"
+OTHER = re.compile(r"^\s*(other\s*(\(\d+\))?\s*[:(\-–]?\s*((please\s+)?specify\)?|write[- ]in\)?)?|"
+                   r"prefer to self-?describe|self-?describe|not listed)\s*(\(\d+\))?\s*$", re.I)
 
 
 def other_group(rows: list[dict], i: int) -> tuple[str, str] | None:
@@ -404,8 +397,68 @@ def other_group(rows: list[dict], i: int) -> tuple[str, str] | None:
                 return key, label
     if previous:
         near = previous[0]["label"] or previous[0]["original"]
-        return naming.slugify(near, 20) or "previous", f"after {near}"
+        return "", f"after {near}"
     return None
+
+
+def column_group(r: dict) -> tuple[str, str] | None:
+    """(key, label) of the group a column's own name says it belongs to: 'Male' -> gender."""
+    if r.get("standard", "").startswith("race_eth"):
+        return "race_ethnicity", "Race and ethnicity"
+    for key, label, pattern in GROUPS:
+        if pattern.search(r["original"]):
+            return key, label
+    return None
+
+
+def split_checklists(rows: list[dict]) -> None:
+    """Split each run of side-by-side 0/1 columns into its groups, and name them.
+
+    Gender, race and ethnicity, and college checkboxes often sit next to each other in one export; each becomes its
+    own construct ("Gender", "Race and ethnicity", "College or major"). "Other" columns join the group they follow;
+    a column the rules don't recognize joins a group only when it sits between two columns of that group. Columns
+    left over keep a checklist named by its first and last column. Standard variables keep their construct."""
+    runs: dict[str, list[int]] = {}
+    for i, r in enumerate(rows):
+        if r["construct"].startswith("Checklist or codes starting at") or (
+                r.get("kind") == "binary" and r.get("standard", "").startswith("race_eth")):
+            runs.setdefault(r["construct"] if not r.get("standard") else f"_std{i}", []).append(i)
+    # race standard columns sit inside a run: join them to the run around them
+    ordered = sorted((idx for members in runs.values() for idx in members))
+    segments, current = [], []
+    for idx in ordered:
+        if current and idx != current[-1] + 1:
+            segments.append(current)
+            current = []
+        current.append(idx)
+    if current:
+        segments.append(current)
+    for seg in segments:
+        groups = []
+        for idx in seg:
+            r = rows[idx]
+            g = other_group(rows, idx) if OTHER.match(r["original"]) else column_group(r)
+            groups.append(g if g and not g[1].startswith("after") else None)
+        # an unrecognized column joins a group only between two columns of that group
+        for k, g in enumerate(groups):
+            if g is None:
+                before = next((x for x in reversed(groups[:k]) if x), None)
+                after = next((x for x in groups[k + 1:] if x), None)
+                if before and before == after:
+                    groups[k] = before
+        start = 0
+        for k in range(1, len(seg) + 1):
+            if k == len(seg) or groups[k] != groups[start]:
+                part = [rows[idx] for idx in seg[start:k]]
+                if groups[start]:
+                    label = groups[start][1]
+                else:
+                    first, last = part[0]["label"][:28], part[-1]["label"][:28]
+                    label = f"Checklist or codes: {first}" + (f" ... {last}" if len(part) > 1 else "")
+                for r in part:
+                    if r["construct"] != "Standard variable":
+                        r["construct"] = label
+                start = k
 
 
 def name_other_columns(rows: list[dict]) -> None:
@@ -419,7 +472,7 @@ def name_other_columns(rows: list[dict]) -> None:
             continue
         key, label = group
         used.discard(r["name"])
-        name = naming.slugify(f"other_{key}", naming.MAX_LENGTH)
+        name = naming.slugify(f"other_{key}" if key else "other", naming.MAX_LENGTH)
         if name in used:
             name = naming.deduplicate(list(used) + [name])[-1]
         used.add(name)
