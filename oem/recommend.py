@@ -34,6 +34,7 @@ FOLDERS = {
     "instrument": "suggestions/instruments/",
     "correction": "suggestions/corrections/",
     "analysis": "suggestions/analyses/",
+    "additions": "suggestions/additions/",
 }
 FRAMEWORK_KINDS = {
     "theory": "Theory (with constructs and expected relationships)",
@@ -291,6 +292,8 @@ def file_for(rec: dict) -> tuple[str, str]:
 def title_for(rec: dict) -> str:
     if rec["recommendation"] == "correction":
         return f"Correction to {rec['target_kind']} {rec['target_id']}"
+    if rec["recommendation"] == "additions":
+        return f"Library additions from: {rec['name']}"[:120]
     return f"{rec['recommendation'].capitalize()}: {rec['name']}"[:120]
 
 
@@ -329,6 +332,26 @@ def pr_description(rec: dict) -> str:
                  f"**Citation:** {rec['citation']}" + (f" https://doi.org/{rec['doi']}" if rec["doi"] else "")]
         checklist = ["Method and citation checked", "Implemented with an established open-source package (pingouin in "
                      "the app, psych or lavaan in the R script), with tests", "Results checked against a published example"]
+    elif rec["recommendation"] == "additions":
+        doi = rec.get("dataset_doi")
+        lines = [f"**Library additions from an existing dataset:** {rec['name']}"
+                 + (f" (https://doi.org/{doi})" if doi else ""),
+                 "Paper: " + ", ".join(f"https://doi.org/{d}" for d in rec.get("paper_dois", [])) if rec.get("paper_dois") else "",
+                 ("**New constructs**\n\n| Construct | Definition | Variables |\n|---|---|---|\n"
+                  + "\n".join(f"| {c['label']} | {c.get('definition', '')} | {len(c['variables'])} |" for c in rec["constructs"]))
+                 if rec["constructs"] else "",
+                 ("**Instruments named as sources**\n\n| Instrument | Construct | Items | Response scale |\n|---|---|---|---|\n"
+                  + "\n".join(f"| {i['name']} | {i['construct']} | {len(i['items'])} | {i['response_scale']} |"
+                               for i in rec["instruments"])) if rec["instruments"] else "",
+                 ("**Response scales:** " + "; ".join(f"{sc['id']}: " + " / ".join(sc["points"]) for sc in rec["scales"]))
+                 if rec["scales"] else "",
+                 f"**Variable names:** {len(rec['variable_names'])} (in the file)",
+                 rec.get("item_text_note", "")]
+        checklist = ["Each new construct checked: not a duplicate of a shared construct (if it is, map it instead)",
+                     "Governance committee decided new constructs and construct-instrument links",
+                     "Instrument citations and DOIs checked; items match the source",
+                     "Item text added only with documented permission or an open license",
+                     "Response scales added to scales.json where new; validate_library.py passes"]
     else:
         lines = [f"**Correction to {rec['target_kind']}** `{rec['target_id']}`", rec["change"]]
         checklist = ["Change checked against the source", "Library files updated and validate_library.py passes"]

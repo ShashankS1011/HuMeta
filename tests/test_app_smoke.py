@@ -21,6 +21,7 @@ PAGES = [
     "4. Deposit Data in the STEMEd+ Commons Library",
     "5. Descriptive & Scale Analytics",
     "6. Find Related Data",
+    "7. Describe Existing Data",
 ]
 
 
@@ -48,3 +49,22 @@ def test_beta_banner_shows_until_dismissed():
     at.run()
     assert not _errors(at)
     assert not any("Beta: an early release" in m.value for m in at.markdown), "beta notice still shown after Got it"
+
+
+def test_module_1_points_published_studies_to_module_7():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    at.session_state["app_mode"] = "1. Describe Your Study"
+    at.run()
+    at.button(key="module1_to_module7").click()
+    at.run()
+    assert not _errors(at)
+    assert at.session_state["app_mode"] == "7. Describe Existing Data"
+
+
+def test_link_opens_a_module():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.query_params["module"] = "7"
+    at.run()
+    assert not _errors(at)
+    assert at.session_state["app_mode"] == "7. Describe Existing Data"

@@ -233,12 +233,14 @@ def load_measure_catalog() -> list[dict]:
 
 #: How Modules 1 to 3 fit together, shown in the sidebar and on the About page
 STUDY_PATH = (
-    "HuMeta has two parts. **Part 1, Design your study** (Modules 1–3): describe the study and the theory and "
+    "HuMeta has three parts. **Part 1, Design your study** (Modules 1–3): describe the study and the theory and "
     "measures behind it, then check that description and register the study for a DOI. **Part 2, Share and connect "
-    "your results** (Modules 4–6): deposit the data, analyze them, and find related data from other studies."
+    "your results** (Modules 4–6): deposit the data, analyze them, and find related data from other studies. **Part 3, Already have data?** "
+    "(Module 7): for data already collected, published or not, upload the data file (and the paper or report, if "
+    "there is one) and get metadata for every variable."
 )
 
-# The two parts of HuMeta and their modules, in order (sidebar navigation and the About page).
+# The three parts of HuMeta and their modules, in order (sidebar navigation and the About page).
 PARTS = {
     "Part 1 · Design your study": {
         "about": "Describe the study, plan its theory and measures, and register it for a DOI.",
@@ -247,6 +249,10 @@ PARTS = {
     "Part 2 · Share and connect your results": {
         "about": "Deposit the data, analyze them, and connect them to related data.",
         "modules": ["4. Deposit Data in the STEMEd+ Commons Library", "5. Descriptive & Scale Analytics", "6. Find Related Data"],
+    },
+    "Part 3 · Already have data?": {
+        "about": "Data already collected, published or not: get metadata for every variable.",
+        "modules": ["7. Describe Existing Data"],
     },
 }
 ABOUT = "About this app"
@@ -329,13 +335,28 @@ value_propositions = [
             "See the study summaries researchers have shared.",
         ],
     ),
+    (
+        "7. Describe Existing Data",
+        "🗂️ Metadata for Data You Already Have",
+        "For data already collected, published or not. Upload the data file, and the paper or report if there is one, "
+        "and get metadata for every variable: names, labels, "
+        "constructs, item wording, and response scales, ready to deposit with the data.",
+        "7. Describe Existing Data",
+        [
+            "Upload the data (CSV or Excel) and, if you have one, the paper or report (PDF). Nothing is stored or sent anywhere.",
+            "HuMeta proposes metadata for every column, using the item wording it finds; you check each one.",
+            "Download a data dictionary, README, DDI codebook, DataCite metadata, and HuMeta record.",
+            "Send new constructs, instruments, and scales to the HuMeta Library for review, with credit.",
+        ],
+    ),
 ]
 
 ALLOWED_PR_FOLDERS = ("suggestions/frameworks/", "suggestions/instruments/", "suggestions/corrections/",
-                      "suggestions/analyses/",
+                      "suggestions/analyses/", "suggestions/additions/",
                       "published/study_summaries/")
 #: Folders that live in the HuMeta Instrument Library's repository rather than this one
-LIBRARY_PR_FOLDERS = ("suggestions/frameworks/", "suggestions/instruments/", "suggestions/corrections/")
+LIBRARY_PR_FOLDERS = ("suggestions/frameworks/", "suggestions/instruments/", "suggestions/corrections/",
+                      "suggestions/additions/")
 
 
 LICENSE_GUIDE_URL = "https://creativecommons.org/share-your-work/cclicenses/"
