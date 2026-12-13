@@ -226,3 +226,30 @@ def test_renamed_copy_of_the_data(lib):
     data = list(csv.reader(io.StringIO(P.renamed_data(table(), rows).decode())))
     assert data[0][:2] == ["participant_id", "cn_1_oneness"] and len(data) == 5  # header + 4 people, no summary row
     assert "Notes column" not in data[0] and "notes_column" not in data[0]  # unticked: left out
+
+
+@pytest.mark.parametrize("kind", ["csv", "xlsx"])
+def test_repeated_headers_are_told_apart(kind, lib):
+    """Survey exports repeat headers (an 'Other' under several questions, sometimes with a trailing space)."""
+    header = ["ID", "Male", "Other", "White", "Other ", "Education", "Other", "Q3.1"]
+    rows = [[str(i), "1", "a" if i == 3 else "", "1", "x" if i == 2 else "", "1", "y" if i == 4 else "", "2"]
+            for i in range(1, 6)]
+    if kind == "csv":
+        buf = io.StringIO()
+        csv.writer(buf).writerows([header] + rows)
+        data = buf.getvalue().encode()
+    else:
+        from openpyxl import Workbook
+        wb = Workbook()
+        for r in [header] + rows:
+            wb.active.append(r)
+        out = io.BytesIO()
+        wb.save(out)
+        data = out.getvalue()
+    df = P.read_table(f"data.{kind}", data)[next(iter(P.read_table(f"data.{kind}", data)))]
+    assert list(df.columns) == ["ID", "Male", "Other", "White", "Other (2)", "Education", "Other (3)", "Q3.1"]
+    suggestions = P.suggest(df, "", lib)
+    assert len({r["name"] for r in suggestions}) == len(suggestions)
+    files = P.build_package(suggestions, study(), lib)
+    assert "Other (3)" in files["crosswalk.csv"].decode()
+    assert P.renamed_data(df, P.standardize(suggestions, study(), lib))

@@ -71,6 +71,11 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.error("That sheet has no table. Check that the column names are in the first row.")
         return
     people, summary = PD.participant_rows(df)
+    repeats = [c for c in df.columns if re.search(r" \(\d+\)$", c)]
+    if repeats:
+        st.info("Some column names appear more than once in your file, so HuMeta numbers the repeats to tell them apart: "
+                + ", ".join(f"**{c}**" for c in repeats[:8]) + (" ..." if len(repeats) > 8 else "")
+                + ". Your file isn't changed; the data dictionary lists each by its column letter too.")
     st.success(f"Read **{len(df.columns)} columns** and **{len(people)} rows** from {upload.name}"
                + (f" (sheet {sheet})" if len(sheets) > 1 else "") + ".")
     if summary:

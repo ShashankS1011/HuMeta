@@ -114,9 +114,25 @@ def read_table(filename: str, data: bytes) -> dict[str, pd.DataFrame]:
     out = {}
     for sheet, df in sheets.items():
         df = df.dropna(axis=1, how="all").dropna(axis=0, how="all")
-        df.columns = [str(c).strip() for c in df.columns]
-        df = df.loc[:, [not c.lower().startswith("unnamed:") or df[c].notna().any() for c in df.columns]]
+        df.columns = unique_headers(df.columns)
+        df = df.loc[:, [not c.lower().startswith("unnamed:") or df.iloc[:, i].notna().any()
+                        for i, c in enumerate(df.columns)]]
         out[str(sheet)] = df.fillna("").astype(str)
+    return out
+
+
+def unique_headers(columns) -> list[str]:
+    """Column names, trimmed, with repeats told apart: 'Other', 'Other (2)', 'Other (3)'.
+
+    Survey exports often repeat a header (an "Other" under several questions), and pandas renames repeats 'Other.1',
+    'Other.2'; both are turned into the same readable form, so every column can be described on its own."""
+    out, seen = [], {}
+    for c in columns:
+        name = re.sub(r"\.\d+$", "", str(c).strip()) if re.search(r"\.\d+$", str(c).strip()) and \
+            re.sub(r"\.\d+$", "", str(c).strip()) in seen else str(c).strip()
+        name = name or "Unnamed"
+        seen[name] = seen.get(name, 0) + 1
+        out.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
     return out
 
 
@@ -210,7 +226,7 @@ def profile_columns(df: pd.DataFrame) -> list[Column]:
     rows, _ = participant_rows(df)
     out = []
     for pos, header in enumerate(df.columns):
-        values = [str(v).strip() for v in rows[header].tolist()]
+        values = [str(v).strip() for v in rows.iloc[:, pos].tolist()]
         given = [v for v in values if v.lower() not in MISSING_WORDS]
         nums = [x for x in (_number(v) for v in given) if x is not None]
         distinct = sorted(set(given))
