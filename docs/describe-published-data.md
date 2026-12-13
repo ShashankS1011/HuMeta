@@ -39,6 +39,7 @@ A .zip of metadata files:
 
 | File | What it is |
 |---|---|
+| `START-HERE.md` | What to do with the files, step by step (below). For you; don't upload it. |
 | `data-dictionary.csv` | One row per column: original header, HuMeta name, label, construct, type, values, item wording, sensitivity, notes. Opens in Excel. |
 | `README.md` | The data described in words: files, variables by construct, anything still to confirm, privacy notes. |
 | `ddi-codebook.xml` | Variable-level metadata (DDI-Codebook 2.5) for data archives and catalogs. |
@@ -56,8 +57,32 @@ Example rows of `data-dictionary.csv`:
 | T | Age | age_years | Standard variable | numeric | | quasi_identifier |
 | AM | River | river | Natural environment in drawings | binary | 0 = Absent; 1 = Present | none |
 
-Upload these with the data (for example as a new version of the dataset's
-record on Knowledge Commons).
+## What to do with the files
+
+The page shows these steps after the download, and `START-HERE.md` repeats them
+with your DOIs and HuMeta keywords filled in.
+
+1. **Check the two files people will read.** Open `data-dictionary.csv` (in
+   Excel) and `README.md`. Correct anything wrong and settle everything marked
+   TO CONFIRM.
+2. **Check the data file before sharing it.** Delete columns you unticked
+   (names, emails, student numbers); remove or explain summary rows; consider a
+   reduced or restricted version if the README lists variables that could
+   identify people.
+3. **Upload three files next to your data**: `README.md`,
+   `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge Commons: open
+   the dataset's record, choose **New version** (or **Edit** if it isn't
+   published yet), upload the files, keep the data file, and publish.
+4. **Fill in the record's form.** Use the README's *About the data* text as
+   the description; add the paper's DOI under **Related works** as *Is
+   supplement to*; add the HuMeta keywords (`humeta:construct:...`) under
+   **Keywords**, so HuMeta links the data to other studies.
+5. **Put it in the STEMEd+ Commons Library** Data collection, if it isn't
+   there yet, so Module 6 lists it beside related datasets.
+6. **Keep the rest.** `humeta.json` and `variable-plan.json` reopen in Modules
+   1 and 2; `datacite.json`/`.xml` are for repositories that take DataCite
+   metadata; `codebook.csv` and `crosswalk.csv` can be uploaded too. ICPSR,
+   Dataverse and OSF accept `ddi-codebook.xml` as documentation.
 
 ## Adding to the HuMeta Library
 

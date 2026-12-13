@@ -143,8 +143,11 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     slug = re.sub(r"[^a-z0-9]+", "-", study["title"].lower()).strip("-")[:40] or "dataset"
     st.download_button("⬇️ Download the metadata (.zip)", PD.zip_package(files), file_name=f"HuMeta-metadata-{slug}.zip",
                        mime="application/zip", type="primary")
-    st.caption("Add these files to the dataset's record (for example, as a new version on Knowledge Commons). Open "
-               "variable-plan.json in Module 2, or humeta.json in Module 1, to keep working on them.")
+    st.subheader("What to do with the files")
+    st.caption("The same steps are in START-HERE.md in the .zip.")
+    with st.container(border=True):
+        st.markdown("\n".join(f"{n}. **{title}.** {body}" for n, (title, body)
+                               in enumerate(PD.next_steps(json.loads(files["humeta.json"])), 1)))
 
     st.header("Step 6 · Add what's new to the HuMeta Library (optional)")
     _suggest_additions(rows, study, lib, publish_disabled, publish_hint)

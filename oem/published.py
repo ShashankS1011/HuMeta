@@ -32,7 +32,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from oem import ddi, naming, plan as plan_model, profile
+from oem import datasets, ddi, naming, plan as plan_model, profile
 from oem.library import Library, Scale
 
 TO_CONFIRM = "TO CONFIRM"
@@ -67,6 +67,7 @@ WHAT_TO_UPLOAD = [
      "and ethics review were handled. HuMeta fills in what it can from the paper."),
 ]
 WHAT_YOU_GET = [
+    ("START-HERE.md", "What to do with these files, step by step. For you; don't upload it."),
     ("data-dictionary.csv", "One row per column: original name, HuMeta name, label, construct, type, values, item "
                             "wording, sensitivity, and notes. Opens in Excel. Start here."),
     ("README.md", "A plain description of the data and the files, the scoring, and anything still to confirm. "
@@ -525,6 +526,7 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
                            "; ".join(f"{c} = {lab}" for c, lab in v.values), v.question or "", v.sensitivity, v.notes or ""])
     files["data-dictionary.csv"] = _csv(dictionary)
     files["README.md"] = readme(rec, rows, study, profile.validate(rec)).encode()
+    files["START-HERE.md"] = start_here(rec).encode()
     return files
 
 
@@ -553,7 +555,7 @@ def readme(rec: dict, rows: list[dict], study: dict, checks) -> str:
     lines += ["", "## About the data", "", (res.get("description") or "").strip() or "(Add a description.)", "",
               "## The metadata files", "", "Made with the [HuMeta Portal](https://humeta.streamlit.app/), following the "
               "[HuMeta profile](https://github.com/stemedplus/humeta-profile).", "", "| File | What it is |", "|---|---|"]
-    lines += [f"| `{name}` | {what} |" for name, what in WHAT_YOU_GET]
+    lines += [f"| `{name}` | {what} |" for name, what in WHAT_YOU_GET if name != "START-HERE.md"]
     groups: dict[str, list[str]] = {}
     for r in included(rows):
         groups.setdefault(r["construct"], []).append(r["name"])
@@ -569,6 +571,54 @@ def readme(rec: dict, rows: list[dict], study: dict, checks) -> str:
     flagged = [f"{i.element}: {i.message}" for i in checks if i.severity == "error" and "ethics" in i.element]
     lines += [f"* HuMeta check: {m}" for m in flagged]
     return "\n".join(lines) + "\n"
+
+
+# ------------------------------------------------------------------ what to do with the files
+def next_steps(rec: dict) -> list[tuple[str, str]]:
+    """What to do with the package, step by step: (title, Markdown). On the page and in START-HERE.md."""
+    res = rec["resource"]
+    doi = (res.get("identifier") or {}).get("value", "")
+    papers = [r["identifier"] for r in res.get("related", []) if r.get("relation") == "IsSupplementTo"]
+    keywords = datasets.linking_keywords(rec)
+    record = f"your dataset's record ([doi.org/{doi}](https://doi.org/{doi}))" if doi else "your dataset's record"
+    return [
+        ("Check the two files people will read",
+         "Open `data-dictionary.csv` (in Excel) and `README.md` (in any text editor). Correct anything wrong and settle "
+         f"everything marked **{TO_CONFIRM}** (listed under *Still to confirm* in the README). These two files are how "
+         "other researchers will understand your data."),
+        ("Check the data file before sharing it",
+         "Delete the columns you unticked in HuMeta (names, emails, student numbers) and remove or explain summary "
+         "rows. If the README lists variables that could identify people, share a version without them or restrict "
+         "access to the files."),
+        ("Upload three files next to your data",
+         f"On {record}, add `README.md`, `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge Commons: open the "
+         "record, choose **New version** (or **Edit** if it isn't published yet), upload the files, keep the data file, "
+         "and publish. No record yet? "
+         f"[Start a deposit in the STEMEd+ Data collection]({datasets.DATA_DEPOSIT_URL}) and upload the data with them."),
+        ("Fill in the record's form",
+         "Paste the README's *About the data* text as the description. Under **Related works**, add the paper's DOI"
+         + (f" ({', '.join(papers)})" if papers else "") + " as *Is supplement to*. "
+         + ("Under **Keywords**, add these exactly; they link your data to other studies of the same constructs and "
+            "instruments in HuMeta: " + ", ".join(f"`{k}`" for k in keywords) + "." if keywords
+            else "Tip: linking a construct to a HuMeta Library construct (Step 4) gives you HuMeta keywords that connect "
+                 "your data to other studies of it.")),
+        ("Put it in the STEMEd+ Commons Library",
+         f"If the record isn't in the [STEMEd+ Data collection]({datasets.DATA_COLLECTION_URL}) yet, submit it to the "
+         "collection from the record's page, so HuMeta's Module 6 lists it beside related datasets."),
+        ("Keep the rest",
+         "`humeta.json` and `variable-plan.json` are your HuMeta project: open them in Module 1 and Module 2 to change "
+         "anything later. `datacite.json`/`.xml` are for repositories that take DataCite metadata (Knowledge Commons "
+         "makes its own from the form). `codebook.csv` and `crosswalk.csv` help anyone re-analyzing the data; upload "
+         "them too if you like. Other archives (ICPSR, Dataverse, OSF) accept `ddi-codebook.xml` as documentation."),
+    ]
+
+
+def start_here(rec: dict) -> str:
+    """START-HERE.md: the steps, for the researcher (not for upload)."""
+    lines = ["# Start here: what to do with these files", "",
+             "For you, not for upload. Made by the HuMeta Portal, Module 7.", ""]
+    lines += [f"{n}. **{t}.** {b}\n" for n, (t, b) in enumerate(next_steps(rec), 1)]
+    return "\n".join(lines)
 
 
 # ------------------------------------------------------------------ new to the Library

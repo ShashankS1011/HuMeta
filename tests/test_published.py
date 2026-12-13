@@ -131,3 +131,17 @@ def test_library_additions(lib):
     assert any(c["label"] == "Environmental connectedness" for c in rec["constructs"])
     assert rec["scales"] == [{"id": "likert4", "points": ["Strongly agree", "Agree", "Disagree", "Strongly disagree"]}]
     assert "Hiking" not in json.dumps(rec)  # metadata only: no data values
+
+
+def test_start_here_says_what_to_do(lib):
+    rows = P.suggest(table(), PAPER, lib)
+    for r in rows:
+        if r["original"].startswith("CN_"):
+            r["construct"] = "Environmental connectedness"
+    s = study()
+    s["shared_constructs"] = {"Environmental connectedness": next(iter(lib.constructs))}
+    files = P.build_package(rows, s, lib)
+    guide = files["START-HERE.md"].decode()
+    assert "New version" in guide and "10.1080/13504622.2026.2708244" in guide
+    assert f"humeta:construct:{next(iter(lib.constructs))}" in guide
+    assert "START-HERE" not in files["README.md"].decode()
