@@ -33,7 +33,7 @@ from dataclasses import dataclass
 
 import pandas as pd
 
-from oem import datasets, ddi, naming, plan as plan_model, profile
+from oem import datasets, ddi, metacode, naming, plan as plan_model, profile
 from oem.library import Library, Scale
 
 TO_CONFIRM = "TO CONFIRM"
@@ -403,6 +403,97 @@ def instrument_choices(construct_id: str | None, lib: Library) -> list[str]:
     return first + rest
 
 
+# ------------------------------------------------------------------ the same item gets the same metadata
+def guess_item_number(header: str) -> int | None:
+    """The item number a column header suggests: 'SB_1' -> 1, 'CN_10.Embedded' -> 10, 'Q3.Disconnected' -> 3."""
+    m = re.search(r"(\d{1,3})(?!.*\d)", re.sub(r"\(.*?\)", "", header or ""))
+    return int(m.group(1)) if m else None
+
+
+def _version(iid: str, lib: Library) -> str | None:
+    return ((lib.instruments.get(iid) or {}).get("versions") or [{}])[0].get("version_id")
+
+
+def standard_item(iid: str, number: int, lib: Library) -> dict:
+    """The HuMeta metadata every study gives item ``number`` of Library instrument ``iid``.
+
+    The name is the instrument's prefix and item (as Module 2 names it, e.g. 'gci_q05', or 'sbm_q01' when the Library
+    has no item list), and the metadata code's measure and item parts are the instrument's code and the item number,
+    so two studies that used the same item get the same name and code."""
+    version = _version(iid, lib)
+    item = next((i for i in (lib.items(iid, version) if version else []) if str(i.get("number")) == str(number)), None)
+    name = naming.item_variable(lib.prefix(iid), item["item_id"] if item else f"q{int(number):02d}")
+    text = (item or {}).get("stem") if lib.item_text_allowed(iid) else None
+    return {"name": name, "item_id": (item or {}).get("item_id"), "version_id": version,
+            "measure_code": metacode.instrument_code(lib, iid), "item_code": metacode.item_code(number, text)}
+
+
+def standardize(rows: list[dict], study: dict, lib: Library) -> list[dict]:
+    """The reviewed rows with shared names applied (a copy; the original headers stay):
+
+    * a column linked to a Library instrument and given its item number gets the instrument's standard item name;
+    * a column the researcher matched to a variable already in the catalog ("same item as in another study") gets
+      that variable's name and metadata code."""
+    instruments = study.get("shared_instruments") or {}
+    numbers = study.get("item_numbers") or {}
+    same = study.get("same_as") or {}
+    out = []
+    for r in rows:
+        r = dict(r)
+        iid, n = instruments.get(r.get("construct")), numbers.get(r.get("original"))
+        if r.get("include") and iid in lib.instruments and n:
+            std = standard_item(iid, int(n), lib)
+            r.update(name=std["name"], instrument_item=int(n), instrument_id=iid,
+                     source=r.get("source") or lib.instruments[iid].get("name", iid))
+        elif r.get("include") and same.get(r.get("original")):
+            match = same[r["original"]]
+            r.update(name=match["variable"], same_as=match)
+        out.append(r)
+    return out
+
+
+def _norm_words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", (text or "").lower()))
+
+
+def catalog_matches(rows: list[dict], catalog: dict | None, study: dict | None = None) -> dict[str, list[dict]]:
+    """For each included column with item wording, the catalog variables with the same wording (other studies' items).
+
+    Columns already given a Library instrument item are skipped: they get the instrument's names."""
+    if not catalog:
+        return {}
+    by_text: dict[str, list[dict]] = {}
+    for v in catalog.get("variables") or []:
+        key = _norm_words(v.get("item_wording"))
+        if len(key.split()) >= 4:
+            by_text.setdefault(key, []).append(v)
+    instruments = (study or {}).get("shared_instruments") or {}
+    out = {}
+    for r in included(rows):
+        if r.get("construct") in instruments or r.get("standard"):
+            continue
+        hits = by_text.get(_norm_words(r.get("item_text")))
+        if hits:
+            seen, unique = set(), []
+            for v in hits:  # one entry per distinct name and code
+                k = (v["variable"], v.get("metadata_code", ""))
+                if k not in seen:
+                    seen.add(k)
+                    unique.append({"variable": v["variable"], "metadata_code": v.get("metadata_code", ""),
+                                   "construct": v.get("construct", ""), "construct_id": v.get("construct_id", ""),
+                                   "dataset": catalog["datasets"].get(v["dataset"], {}).get("title", v["dataset"])})
+            out[r["original"]] = unique
+    return out
+
+
+def renamed_data(df: pd.DataFrame, rows: list[dict]) -> bytes:
+    """The participant rows, only the included columns, renamed to their HuMeta names (CSV). Made in the session."""
+    people, _ = participant_rows(df)
+    keep = [r for r in included(rows) if r["original"] in people.columns]
+    return people[[r["original"] for r in keep]].rename(columns={r["original"]: r["name"] for r in keep}).to_csv(
+        index=False).encode()
+
+
 # ------------------------------------------------------------------ checking the reviewed table
 def problems(rows: list[dict], study: dict) -> list[str]:
     issues = []
@@ -504,6 +595,7 @@ def variable_plan(rows: list[dict], study: dict, lib: Library) -> dict:
 def build_package(rows: list[dict], study: dict, lib: Library | None = None,
                   p: profile.Profile | None = None) -> dict[str, bytes]:
     """The metadata package: file name -> bytes. Raises ValueError listing what to fix first."""
+    rows = standardize(rows, study, lib or Library.load())
     issues = problems(rows, study)
     if issues:
         raise ValueError(" ".join(issues))
@@ -543,6 +635,15 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
         extra = [x for x in (f"Source: {source}" if source else "", r.get("notes", ""),
                              f"Original column {r['column']}: {r['original']}") if x]
         v.notes = ". ".join(x.strip().rstrip(".") for x in [v.notes or ""] + extra if x) + "."
+        if r.get("instrument_item"):  # the instrument's item: the same name and code in every study
+            std = standard_item(r["instrument_id"], r["instrument_item"], lib)
+            shared = (study.get("shared_constructs") or {}).get(r["construct"])
+            c_code = shared or metacode.construct_code(lib, {"label": r["construct"]})
+            v.instrument_id, v.version_id, v.item_id = r["instrument_id"], std["version_id"], std["item_id"]
+            v.metadata_code = metacode.join(c_code, std["measure_code"], std["item_code"])
+            v.code_level = metacode.level(measure=True, item=True)
+        elif r.get("same_as", {}).get("metadata_code"):
+            v.metadata_code = r["same_as"]["metadata_code"]
     original = plan_model.build_codebook
     plan_model.build_codebook = lambda _lib, _plan: book  # DDI writes the reviewed codebook
     try:
@@ -564,13 +665,13 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
     files["crosswalk.csv"] = _csv([["column", "original_header", "humeta_variable"]]
                                   + [[r["column"], r["original"], r["name"]] for r in included(rows)])
     by = {v.name: v for v in book.variables}
-    dictionary = [["column", "original_header", "humeta_variable", "label", "construct", "type", "values",
+    dictionary = [["column", "original_header", "humeta_variable", "metadata_code", "label", "construct", "type", "values",
                    "item_wording", "sensitivity", "notes"]]
     for r in included(rows):
         v = by.get(r["name"])
         if v is None:
             continue
-        dictionary.append([r["column"], r["original"], v.name, v.label, r["construct"], v.data_type,
+        dictionary.append([r["column"], r["original"], v.name, v.metadata_code or "", v.label, r["construct"], v.data_type,
                            "; ".join(f"{c} = {lab}" for c, lab in v.values), v.question or "", v.sensitivity, v.notes or ""])
     files["data-dictionary.csv"] = _csv(dictionary)
     files["README.md"] = readme(rec, rows, study, profile.validate(rec)).encode()

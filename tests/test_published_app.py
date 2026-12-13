@@ -59,3 +59,15 @@ def test_upload_to_download():
     assert any("Read **9 columns** and **29 rows**" in s.value for s in at.success)
     assert any(s.value.startswith("Ready: metadata for") for s in at.success), [e.value for e in at.error]
     assert [h.value for h in at.header][-1].startswith("Step 6")
+
+
+def test_linking_an_instrument_gives_its_item_names():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_title"] = "Example data"
+    at.session_state["m7_authors"] = "Libarkin, Julie C."
+    at.session_state["m7_instrument_Scale items (CN)"] = "math-sense-of-belonging"
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    names = [str(x) for df in at.dataframe for x in df.value.get("humeta_variable", [])]
+    assert "sbm_q01" in names and "sbm_q02" in names, names
+    assert any(b.label.startswith("⬇️ Data with HuMeta column names") for b in at.get("download_button"))

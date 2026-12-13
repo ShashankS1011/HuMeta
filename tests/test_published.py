@@ -178,3 +178,51 @@ def test_two_studies_with_different_instruments_connect_through_the_construct(li
     assert "humeta:construct:sense_of_belonging" in keywords[0] and "humeta:construct:sense_of_belonging" in keywords[1]
     assert "humeta:instrument:math-sense-of-belonging" in keywords[0]
     assert not any(k.startswith("humeta:instrument:") for k in keywords[1])
+
+
+def test_same_instrument_item_gets_the_same_metadata_in_every_study(lib):
+    """Study A calls the column SB_1, study B calls it Q14: both are item 1 of the same Library instrument."""
+    assert P.guess_item_number("SB_1") == 1 and P.guess_item_number("CN_10.Embedded") == 10
+    assert P.guess_item_number("Outside Activities") is None
+    out = []
+    for header in ("CN_1.Oneness", "Q14 belong"):
+        df = table().rename(columns={"CN_1.Oneness": header})
+        rows = P.suggest(df, PAPER, lib)
+        for r in rows:
+            if r["original"] in (header, "CN_2.Community"):
+                r["construct"] = "Belonging"
+        s = study()
+        s.update(shared_constructs={"Belonging": "sense_of_belonging"},
+                 shared_instruments={"Belonging": "math-sense-of-belonging"},
+                 item_numbers={header: 1, "CN_2.Community": 2})
+        files = P.build_package(rows, s, lib)
+        d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
+        out.append((d[header]["humeta_variable"], d[header]["metadata_code"]))
+        assert d["CN_2.Community"]["humeta_variable"] == "sbm_q02"
+    assert out[0] == out[1] and out[0][0] == "sbm_q01"
+    assert out[0][1].startswith("sense_of_belonging_") and out[0][1].endswith("_item1")
+
+
+def test_items_matching_the_catalog_reuse_its_name_and_code(lib):
+    from oem import catalog as CAT
+    catalog = {"datasets": {"x": {"title": "Earlier study"}}, "variables": [
+        {"dataset": "x", "variable": "nature_oneness", "metadata_code": "nature_Own_item1", "construct": "Nature",
+         "construct_id": "", "item_wording": "I often feel a sense of oneness with the natural world around me."}]}
+    rows = P.suggest(table(), PAPER, lib)
+    matches = P.catalog_matches(rows, catalog)
+    assert list(matches) == ["CN_1.Oneness"] and matches["CN_1.Oneness"][0]["variable"] == "nature_oneness"
+    s = study()
+    s["same_as"] = {"CN_1.Oneness": matches["CN_1.Oneness"][0]}
+    files = P.build_package(rows, s, lib)
+    d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
+    assert d["CN_1.Oneness"]["humeta_variable"] == "nature_oneness"
+    assert d["CN_1.Oneness"]["metadata_code"] == "nature_Own_item1"
+    assert CAT.read_metadata_csv(files["data-dictionary.csv"].decode())[1]["metadata_code"]
+
+
+def test_renamed_copy_of_the_data(lib):
+    rows = P.suggest(table(), PAPER, lib)
+    rows = P.standardize(rows, study(), lib)
+    data = list(csv.reader(io.StringIO(P.renamed_data(table(), rows).decode())))
+    assert data[0][:2] == ["participant_id", "cn_1_oneness"] and len(data) == 5  # header + 4 people, no summary row
+    assert "Notes column" not in data[0] and "notes_column" not in data[0]  # unticked: left out

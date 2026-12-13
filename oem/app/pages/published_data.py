@@ -122,6 +122,8 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     # the proposals stay fixed in session state; the table keeps the researcher's edits on top of them
     rows = _review_table(st.session_state[K + "rows"], lib)
     _groups_and_scales(rows, study, lib)
+    _same_items(rows, study, lib)
+    rows = PD.standardize(rows, study, lib)  # shared names for instrument items and items matched in the catalog
 
     st.header("Step 5 · Check and download")
     issues = PD.problems(rows, study)
@@ -146,6 +148,13 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     slug = re.sub(r"[^a-z0-9]+", "-", study["title"].lower()).strip("-")[:40] or "dataset"
     st.download_button("⬇️ Download the metadata (.zip)", PD.zip_package(files), file_name=f"HuMeta-metadata-{slug}.zip",
                        mime="application/zip", type="primary")
+    with st.container(border=True):
+        st.markdown("**Optional: your data with HuMeta column names.** A copy of your data file with only the columns "
+                    "you included, renamed to the HuMeta names above, without summary rows. If you share this copy, "
+                    "your columns match every other study that uses the same names. Made here in your session; "
+                    "HuMeta keeps nothing. Check it against the original before sharing.")
+        st.download_button("⬇️ Data with HuMeta column names (.csv)", PD.renamed_data(df, rows),
+                           file_name=f"{slug}-humeta-names.csv", mime="text/csv", key=K + "renamed")
     st.subheader("What to do with the files")
     st.caption("The same steps are in START-HERE.md in the .zip.")
     with st.container(border=True):
@@ -290,6 +299,8 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
             else:
                 st.caption("Not linked yet. If it's new to the Library, suggest it in Step 6; once it is added, add its "
                            "keyword to your deposit.")
+            if instruments[g]:
+                _item_numbers(g, instruments[g], [r for r in PD.included(rows) if r["construct"] == g], lib)
     rating = sorted({r["scale"] for r in PD.included(rows) if re.fullmatch(r"likert\d", r.get("scale") or "")})
     if rating:
         with st.expander("Name the points of your rating scale(s)", expanded=True):
@@ -302,6 +313,7 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
     study["construct_definitions"] = st.session_state.get(K + "defs", {})
     study["shared_constructs"] = {g: c for g, c in st.session_state.get(K + "shared", {}).items() if c}
     study["shared_instruments"] = {g: i for g, i in st.session_state.get(K + "instruments", {}).items() if i}
+    study["item_numbers"] = {o: n for o, n in st.session_state.get(K + "items", {}).items() if n}
     study["scale_anchors"] = st.session_state.get(K + "anchors", {})
 
 
@@ -336,3 +348,49 @@ def _suggest_additions(rows, study, lib, publish_disabled, publish_hint) -> None
                                                    files={path: content},
                                                    description=R.pr_description(rec) + notify.marker(notify_token(email)))
             (st.error if "❌" in message else st.success)(message)
+
+
+def _item_numbers(group: str, iid: str, members: list[dict], lib) -> None:
+    """Which item of the instrument each column is: gives each the instrument's standard name and code."""
+    numbers = st.session_state.setdefault(K + "items", {})
+    table = pd.DataFrame([{"Original header": r["original"], "Wording": r.get("item_text", ""),
+                           "Item number": numbers.get(r["original"], PD.guess_item_number(r["original"])),
+                           } for r in members])
+    st.caption(f"**Which item of {lib.instruments[iid].get('name', iid)} is each column?** HuMeta guessed from the "
+               "headers; correct any that are wrong, and clear the number for a column that isn't one of its items. "
+               "Every study that uses this instrument then gives the same item the same name and code.")
+    edited = st.data_editor(table, key=f"{K}items_{group}", hide_index=True, use_container_width=True,
+                            disabled=["Original header", "Wording"],
+                            column_config={"Item number": st.column_config.NumberColumn(min_value=1, max_value=500,
+                                                                                       step=1)})
+    for _, row in edited.iterrows():
+        n = row["Item number"]
+        numbers[row["Original header"]] = int(n) if pd.notna(n) else None
+    names = [PD.standard_item(iid, int(n), lib)["name"] for n in edited["Item number"] if pd.notna(n)]
+    if names:
+        st.caption("Names: " + ", ".join(f"`{n}`" for n in names[:12]) + (" ..." if len(names) > 12 else ""))
+    dupes = sorted({n for n in names if names.count(n) > 1})
+    if dupes:
+        st.warning("Two columns have the same item number: " + ", ".join(dupes) + ".")
+
+
+def _same_items(rows: list[dict], study: dict, lib) -> None:
+    """Items with the same wording as a variable already in the catalog: offer to use the same name and code."""
+    from oem.app.pages.published_viewer import _catalog
+    matches = PD.catalog_matches(rows, _catalog(), study)
+    chosen = st.session_state.setdefault(K + "same", {})
+    if matches:
+        with st.expander(f"🔗 {len(matches)} item(s) match items in other studies", expanded=True):
+            st.caption("These items have the same wording as variables other researchers have already described. Using "
+                       "the same name and metadata code tells everyone they are the same item. Untick any that aren't.")
+            for original, options in matches.items():
+                first = options[0]
+                label = (f"`{original}` → `{first['variable']}`, as in *{first['dataset']}*"
+                         + (f" (construct: {first['construct']})" if first.get("construct") else ""))
+                if st.checkbox(label, value=True, key=f"{K}same_{original}"):
+                    chosen[original] = first
+                else:
+                    chosen.pop(original, None)
+    for original in [o for o in chosen if o not in matches]:
+        chosen.pop(original)
+    study["same_as"] = dict(chosen)

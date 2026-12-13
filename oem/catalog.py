@@ -61,7 +61,7 @@ def _clip(text) -> str:
 def read_metadata_csv(text: str) -> list[dict]:
     """Rows of a data dictionary (Module 7) or HuMeta codebook (Module 2), in one shape.
 
-    Keys: column, variable, label, construct, construct_ids, instrument_id, type, values, item_wording, sensitivity,
+    Keys: column, variable, label, metadata_code, construct, construct_ids, instrument_id, type, values, item_wording, sensitivity,
     standard. Unknown columns are ignored; a file that is neither gives []."""
     reader = csv.DictReader(io.StringIO((text or "").lstrip("﻿")))
     fields = {f.strip().lower() for f in reader.fieldnames or []}
@@ -71,6 +71,7 @@ def read_metadata_csv(text: str) -> list[dict]:
             r = {k.strip().lower(): v for k, v in r.items() if k}
             out.append({"column": _clip(r.get("original_header") or r.get("humeta_variable")),
                         "variable": _clip(r.get("humeta_variable")), "label": _clip(r.get("label")),
+                        "metadata_code": _clip(r.get("metadata_code")),
                         "construct": _clip(r.get("construct")), "construct_ids": [], "instrument_id": "",
                         "type": _clip(r.get("type")), "values": _clip(r.get("values")),
                         "item_wording": _clip(r.get("item_wording") or r.get("question_text")),
@@ -79,6 +80,7 @@ def read_metadata_csv(text: str) -> list[dict]:
         for r in reader:
             r = {k.strip().lower(): v for k, v in r.items() if k}
             out.append({"column": _clip(r.get("name")), "variable": _clip(r.get("name")), "label": _clip(r.get("label")),
+                        "metadata_code": _clip(r.get("metadata_code")),
                         "construct": "", "construct_ids": [c for c in re.split(r"[;|, ]+", r.get("construct_ids") or "") if c],
                         "instrument_id": _clip(r.get("instrument_id")), "type": _clip(r.get("data_type")),
                         "values": _clip(r.get("values")), "item_wording": _clip(r.get("question")),
@@ -134,6 +136,7 @@ def build_catalog(index: dict, lib: Library) -> dict:
             wording = r.get("item_wording", "") if (not iid or lib.item_text_allowed(iid)) else ""
             variables.append({
                 "dataset": ds["id"], "column": r["column"], "variable": r["variable"], "label": r["label"],
+                "metadata_code": r.get("metadata_code", ""),
                 "construct": construct if construct != "Standard variable" else "", "construct_id": cid,
                 "instrument_id": iid, "standard": standard, "type": r.get("type", ""), "values": r.get("values", ""),
                 "item_wording": wording, "sensitivity": r.get("sensitivity", ""),
