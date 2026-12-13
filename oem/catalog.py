@@ -177,7 +177,9 @@ def comparability(selected: list[dict], lib: Library | None = None) -> list[str]
         if len(datasets) < 2:
             continue
         name = (lib.constructs[key]["label"] if lib and key in lib.constructs else vs[0]["construct"] or key)
-        instruments = {v["dataset"]: v["instrument_id"] or "own items" for v in vs}
+        instruments = {v["dataset"]: (lib.instruments[v["instrument_id"]].get("name", v["instrument_id"])
+                                      if lib and v["instrument_id"] in lib.instruments else v["instrument_id"])
+                       or "own items" for v in vs}
         if len(set(instruments.values())) > 1:
             notes.append(f"{name}: measured with different instruments ({', '.join(sorted(set(instruments.values())))}). "
                          "Scores are not on the same scale: compare within instrument, standardize, or model the "
