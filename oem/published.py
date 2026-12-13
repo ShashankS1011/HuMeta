@@ -598,6 +598,9 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
          "keep the data file, and publish. Not deposited yet (published or not)? "
          f"[Start a deposit in the STEMEd+ Data collection]({datasets.DATA_DEPOSIT_URL}) and upload the data with these "
          "three files; the deposit gives the data a DOI to cite in your paper."),
+        (datasets.RESTRICTED_DATA_TITLE,
+         "If the data file must be restricted (by consent, ethics approval, or because it could identify people), "
+         + datasets.restricted_data_markdown().replace("\n\n", " ").replace("\n", " ")),
         ("Fill in the record's form",
          "Paste the README's *About the data* text as the description. "
          + (f"Under **Related works**, add the paper's DOI ({', '.join(papers)}) as *Is supplement to*. " if papers
@@ -608,7 +611,8 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
                  "your data to other studies of it.")),
         ("Put it in the STEMEd+ Commons Library",
          f"If the record isn't in the [STEMEd+ Data collection]({datasets.DATA_COLLECTION_URL}) yet, submit it to the "
-         "collection from the record's page, so HuMeta's Module 6 lists it beside related datasets."),
+         "collection from the record's page. Within a day, Module 6 lists it beside related datasets, and each of "
+         "your variables appears in the HuMeta variable catalog, where researchers looking for them can find your data."),
         ("Keep the rest",
          "`humeta.json` and `variable-plan.json` are your HuMeta project: open them in Module 1 and Module 2 to change "
          "anything later. `datacite.json`/`.xml` are for repositories that take DataCite metadata (Knowledge Commons "
