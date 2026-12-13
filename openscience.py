@@ -10,6 +10,7 @@ from __future__ import annotations
 import streamlit as st
 import json
 from oem import feedback
+from oem import usage
 from oem.app.common import (ABOUT, HUMETA_PAGE, PARTS, render_beta_banner, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
 from oem.app.pages import (
     analytics,
@@ -41,6 +42,7 @@ st.session_state.setdefault("app_mode", ABOUT)
 # Links can open a module directly: humeta.streamlit.app/?module=7 (once per session, so the sidebar still works)
 if "module" in st.query_params and not st.session_state.get("_opened_from_link"):
     st.session_state["_opened_from_link"] = True
+    usage.count(usage.path("link", f"module-{st.query_params['module']}"), event=True)
     wanted = f"{st.query_params['module']}."
     st.session_state["app_mode"] = next((m for info in PARTS.values() for m in info["modules"] if m.startswith(wanted)),
                                         st.session_state["app_mode"])
@@ -55,6 +57,8 @@ with st.sidebar:
                       args=(module,), type="primary" if st.session_state["app_mode"] == module else "secondary")
 app_mode = st.session_state["app_mode"]
 scroll_to_top_on_new_module(app_mode)
+usage.count_module(app_mode)  # anonymous counts, only when GOATCOUNTER_TOKEN is set (oem/usage.py)
+usage.count_downloads()
 
 signed_in = researcher_is_signed_in()
 

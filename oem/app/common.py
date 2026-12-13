@@ -6,6 +6,7 @@ records, the measure catalog, review pull requests, and module cards."""
 from __future__ import annotations
 import streamlit as st
 
+from oem import usage
 from oem import credit, notify
 import json
 import os
@@ -473,6 +474,7 @@ def open_review_pull_request(
             head=new_branch_name,
             base=base_branch,
         )
+        usage.count(usage.path("submitted", suggestion_type), event=True)
         return (
             "🎉 Submitted. A maintainer will review it before it is added to the app. "
             f"Track it here: {pull_request.html_url}"
