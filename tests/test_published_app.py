@@ -1,0 +1,61 @@
+# Copyright (C) 2026 Julie C. Libarkin
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""Module 7 page, end to end: upload a data file, fill in the study, and reach the download.
+
+Streamlit's test runner can't click a file uploader, so the script swaps st.file_uploader for one that returns a small
+CSV. Skipped when Streamlit is not installed."""
+
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("streamlit")
+from streamlit.testing.v1 import AppTest  # noqa: E402
+
+ROOT = str(Path(__file__).resolve().parent.parent)
+
+
+def _page(root):
+    import csv
+    import io
+    import sys
+
+    import streamlit as st
+
+    sys.path.insert(0, root)
+    from oem.app.pages import published_data
+
+    class Upload:
+        name = "data.csv"
+
+        def __init__(self, data):
+            self.data = data
+
+        def getvalue(self):
+            return self.data
+
+    header = ["ID", "CN_1.Oneness", "CN_2.Community", "River", "Plants", "Outside Activities", "Age",
+              "White/ Caucasian", "NaturalSum"]
+    rows = [[str(i), str(i % 4 + 1), str((i + 1) % 4 + 1), str(i % 2), str((i + 1) % 2), f"hiking near home {i}",
+             str(18 + i % 5), "1" if i % 3 else "", "1"] for i in range(1, 30)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    original = st.file_uploader
+    st.file_uploader = lambda label, **kw: Upload(buf.getvalue().encode()) if label.startswith("Data") else None
+    try:
+        published_data.render(signed_in=False, publish_disabled=True, publish_hint="Sign in to send.")
+    finally:
+        st.file_uploader = original
+
+
+def test_upload_to_download():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_title"] = "Example data"
+    at.session_state["m7_authors"] = "Libarkin, Julie C.; 0000-0003-2741-2737"
+    at.session_state["m7_pasted"] = ("1. I often feel a sense of oneness with the natural world around me.\n"
+                                     "2. I think of the natural world as a community to which I belong.")
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("Read **9 columns** and **29 rows**" in s.value for s in at.success)
+    assert any(s.value.startswith("Ready: metadata for") for s in at.success), [e.value for e in at.error]
+    assert [h.value for h in at.header][-1].startswith("Step 6")

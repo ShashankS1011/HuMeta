@@ -21,6 +21,7 @@ PAGES = [
     "4. Deposit Data in the STEMEd+ Commons Library",
     "5. Descriptive & Scale Analytics",
     "6. Find Related Data",
+    "7. Describe Published Data",
 ]
 
 

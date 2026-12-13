@@ -16,6 +16,7 @@ from oem.app.pages import (
     data_repository,
     framework_measures,
     metadata_check,
+    published_data,
     published_viewer,
     study_profile,
 )
@@ -172,6 +173,7 @@ PAGES = {
     "4. Deposit Data in the STEMEd+ Commons Library": data_repository.render,
     "5. Descriptive & Scale Analytics": analytics.render,
     "6. Find Related Data": published_viewer.render,
+    "7. Describe Published Data": published_data.render,
 }
 
 if app_mode in PAGES:
