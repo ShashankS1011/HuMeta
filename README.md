@@ -199,6 +199,10 @@ LIBRARY_GITHUB_REPO = "stemedplus/humeta-library"
 PROFILE_GITHUB_REPO = "stemedplus/humeta-profile"
 # Optional: require sign-in to send feedback (for a pilot, or once the app is public)
 # FEEDBACK_REQUIRES_SIGN_IN = true
+# Optional: anonymous usage counts with GoatCounter (oem/usage.py; see PRIVACY.md). An API key with permission to
+# record pageviews. Keep these above the first [section] line. Counting is off without the key.
+# GOATCOUNTER_TOKEN = "your-goatcounter-api-key"
+# GOATCOUNTER_SITE = "humeta"   # humeta.goatcounter.com (the default)
 
 [auth]
 redirect_uri = "https://<your-app>.streamlit.app/oauth2callback"

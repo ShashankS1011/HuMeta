@@ -1,6 +1,6 @@
 # HuMeta Portal privacy policy
 
-*Effective November 27, 2026*
+*Effective December 13, 2026*
 
 The HuMeta Portal (https://humeta.streamlit.app/) helps researchers describe,
 plan, and share studies. It is an open-source project maintained by Julie C.
@@ -26,8 +26,17 @@ analyses without an account.
   helps you prepare); the policies of Knowledge Commons, the platform STEMEd+ Commons
   runs on, apply there. Module 6
   shows datasets from the public descriptions of those deposits.
-* **We do not use advertising, analytics, or tracking tools**, and we do not
-  sell or share information about you.
+* **We count use anonymously, and nothing more.** To report how HuMeta is
+  used, the portal counts which modules are opened and which actions are taken
+  (for example, "a Module 7 metadata download" or "a Library suggestion sent"),
+  with [GoatCounter](https://www.goatcounter.com). Each count carries only the
+  name of the module or action and a random number made fresh for your browser
+  session, so one visit is counted once. It never carries your data, file
+  names, study titles, email address, sign-in details, IP address, or browser
+  details, and it uses no cookies. The HuMeta Library website counts page
+  visits with GoatCounter in the same cookie-free way.
+* **We do not use advertising or tracking tools**, and we do not sell or share
+  information about you.
 
 Please do not upload data that identifies research participants. Use
 de-identified data, as your consent forms and ethics approvals require.
@@ -90,6 +99,8 @@ the information they handle:
   technical information such as IP addresses and usage, as any website host
   does. See [Streamlit's privacy page](https://streamlit.io/privacy), which points to the Snowflake Privacy Notice.
 * **Google** and **ORCID** handle sign-in, whichever you choose. See the [Google Privacy Policy](https://policies.google.com/privacy) and the [ORCID Privacy Policy](https://info.orcid.org/privacy-policy/).
+* **GoatCounter** receives the anonymous counts described above. See the
+  [GoatCounter privacy policy](https://www.goatcounter.com/help/privacy).
 * **GitHub** hosts submissions, the code, and the HuMeta Library website the
   portal reads. If you ask for email updates, they are sent from the STEMEd+ email account through its
   email provider. See the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
