@@ -79,8 +79,8 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
 
     st.subheader("3 · Download your HuMeta profile")
     st.write("Attach this file to your deposit, named **humeta.json**. It describes your study in detail, so the HuMeta "
-             "Library can link your dataset precisely. If you will restrict your files, it still helps you, but the "
-             "keywords in step 5 are what link the deposit.")
+             "Library can link your dataset precisely. If you will restrict your data, put this file in a "
+             "public documentation record instead (see step 4); the keywords in step 5 link the deposit either way.")
     st.download_button("Download humeta.json", json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"),
                        file_name="humeta.json", mime="application/json", type="primary", key="m4_dl_humeta",
                        use_container_width=True)
@@ -88,8 +88,12 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.subheader("4 · Deposit in the STEMEd+ Commons Library")
     st.write("Sign in to the STEMEd+ Commons Library, or join free ([how to join](" + D.JOIN_URL + "); Google, ORCID, "
              "GitHub, or your institution), choose **Dataset** as the "
-             "resource type, upload your data files and **humeta.json**, and fill in the form.")
+             "resource type, upload your data files, **humeta.json**, and your **codebook.csv** (from Module 2's "
+             "Step 6), and fill in the form. The codebook puts each of your variables in the HuMeta variable catalog, "
+             "where researchers looking for them can find your data.")
     st.link_button("Start a deposit in the Data collection", D.DATA_DEPOSIT_URL, use_container_width=True)
+    with st.container(border=True):
+        st.markdown(f"**🔒 {D.RESTRICTED_DATA_TITLE}**\n\n" + D.restricted_data_markdown())
     title = (record.get("resource") or {}).get("title")
     if title:
         st.caption(f"Use the title from your profile: “{title}”.")

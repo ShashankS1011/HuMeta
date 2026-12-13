@@ -14,6 +14,7 @@ import os
 import pandas as pd
 import streamlit as st
 
+from oem import catalog as CAT
 from oem import datasets as D
 from oem.app.common import load_published_summaries, navigate_to_module
 from oem.app.profile_form import current_record, library
@@ -29,13 +30,24 @@ def _dataset_index() -> dict | None:
         return None
 
 
+@st.cache_data(ttl=3600, show_spinner=False)
+def _catalog() -> dict | None:
+    if os.environ.get("HUMETA_LIBRARY_SNAPSHOT"):  # the tests: no network
+        return {"format": CAT.FORMAT, "datasets": {}, "variables": []}
+    try:
+        return D.fetch_catalog()
+    except Exception:  # noqa: BLE001 - shown as "can't reach the Library" below
+        return None
+
+
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.header("🔎 Find Related Data")
     st.caption(
         "Datasets in the [STEMEd+ Commons Library](" + D.DATA_COLLECTION_URL + ") that used the same instruments, constructs, or "
         "theories as your study. The data stay in the STEMEd+ Commons Library; follow a link to see each deposit and its terms."
     )
-    tab_related, tab_all, tab_summaries = st.tabs(["Related to my study", "All datasets", "Shared study summaries"])
+    tab_related, tab_variables, tab_all, tab_summaries = st.tabs(
+        ["Related to my study", "Find variables across studies", "All datasets", "Shared study summaries"])
     index = _dataset_index()
 
     with tab_related:
@@ -62,6 +74,9 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                             "could be the first: see Module 4.")
                 for m in matches:
                     _dataset_card(m.dataset, "Shares " + ", ".join(m.reasons))
+
+    with tab_variables:
+        _find_variables()
 
     with tab_all:
         if index is None:
@@ -106,3 +121,82 @@ def _dataset_card(ds: dict, why: str) -> None:
         if ds.get("description"):
             st.write(ds["description"])
         st.link_button("Get the data", ds.get("url") or D.dataset_page(ds))
+
+
+def _find_variables() -> None:
+    """Pick variables from every described dataset, and get a data request list. Metadata only."""
+    st.markdown("Every variable described in the STEMEd+ Data collection, in one catalog. **Tick the variables you want** "
+                "(say, every sense-of-belonging item, plus age) and get a **data request list**: which datasets to get, "
+                "where, which columns to take from each, how to cite them, and where studies aren't directly comparable. "
+                f"The catalog holds descriptions only; the data stay in the STEMEd+ Commons Library. Also on the "
+                f"[HuMeta Library website]({D.VARIABLES_PAGE_URL}).")
+    cat = _catalog()
+    if cat is None:
+        st.warning(f"Can't reach the variable catalog right now. [Open it on the Library website]({D.VARIABLES_PAGE_URL}).")
+        return
+    if not cat.get("variables"):
+        st.info("No deposited dataset has a HuMeta data dictionary or codebook yet. Describe yours in Module 7 (data you "
+                "already have) or Module 2, and deposit the files: your variables appear here within a day.")
+        return
+    lib = library()
+    present_c = sorted({v["construct_id"] for v in cat["variables"] if v["construct_id"]},
+                       key=lambda c: lib.constructs.get(c, {}).get("label", c))
+    present_i = sorted({v["instrument_id"] for v in cat["variables"] if v["instrument_id"]},
+                       key=lambda i: lib.instruments.get(i, {}).get("name", i))
+    c1, c2, c3 = st.columns(3)
+    construct = c1.selectbox("Construct", [""] + present_c, key="m6v_construct",
+                             format_func=lambda c: "Any" if not c else lib.constructs.get(c, {}).get("label", c))
+    instrument = c2.selectbox("Instrument", [""] + present_i, key="m6v_instrument",
+                              format_func=lambda i: "Any" if not i else lib.instruments.get(i, {}).get("name", i))
+    text = c3.text_input("Search names, labels, wording", key="m6v_text")
+    std = st.checkbox("Also show demographic and standard variables (age, race and ethnicity, ...)", value=True,
+                      key="m6v_std")
+    found = CAT.search(cat, text=text, construct_id=construct, instrument_id=instrument)
+    if std and (construct or instrument):
+        found += [v for v in CAT.search(cat, standard=True) if v["dataset"] in {f["dataset"] for f in found}
+                  and v not in found]
+    elif not std:
+        found = [v for v in found if not v["standard"]]
+    if not found:
+        st.info("No variables match. Try fewer filters.")
+        return
+    titles = {k: d["title"] for k, d in cat["datasets"].items()}
+    table = pd.DataFrame([{
+        "Pick": False, "Variable": v["variable"], "Label": v["label"],
+        "Construct": v["construct"] or (lib.constructs.get(v["construct_id"], {}).get("label", "") if v["construct_id"] else "")
+                     or ("Standard variable" if v["standard"] else ""),
+        "Instrument": lib.instruments.get(v["instrument_id"], {}).get("name", "") if v["instrument_id"] else "",
+        "Values": v["values"], "Wording": v["item_wording"], "Dataset": titles.get(v["dataset"], v["dataset"]),
+        "Access": cat["datasets"][v["dataset"]]["access"], "key": CAT.variable_key(v)} for v in found[:2000]])
+    st.caption(f"{len(found)} variable(s) in {len({v['dataset'] for v in found})} dataset(s).")
+    if st.button("Pick all shown", key="m6v_all"):
+        st.session_state["m6v_round"] = st.session_state.get("m6v_round", 0) + 1
+        st.session_state["m6v_pick_all"] = True
+    elif st.session_state.get("m6v_filters") != (construct, instrument, text, std):
+        st.session_state["m6v_pick_all"] = False
+    st.session_state["m6v_filters"] = (construct, instrument, text, std)
+    table["Pick"] = bool(st.session_state.get("m6v_pick_all"))
+    edited = st.data_editor(table, key=f"m6v_table_{construct}_{instrument}_{text}_{std}_{st.session_state.get('m6v_round', 0)}",
+                            hide_index=True,
+                            use_container_width=True, column_order=[c for c in table.columns if c != "key"],
+                            disabled=[c for c in table.columns if c != "Pick"],
+                            column_config={"Pick": st.column_config.CheckboxColumn("Pick", width="small")})
+    keys = edited.loc[edited["Pick"], "key"].tolist()
+    if not keys:
+        st.caption("Tick variables to make a data request list.")
+        return
+    req = CAT.request_list(cat, keys, lib)
+    st.subheader(f"Your data request: {req['variables']} variables from {len(req['datasets'])} dataset(s)")
+    for note in req["comparability"]:
+        st.warning(note)
+    for d in req["datasets"]:
+        with st.container(border=True):
+            st.markdown(f"**[{d['title']}]({d['data_url']})**  \n{d['access_note']}"
+                        + (f" · file: {', '.join(d['data_files'])}" if d["data_files"] else ""))
+            st.markdown("Columns: " + "; ".join(f"`{c['column']}` → `{c['variable']}`" for c in d["columns"]))
+            st.caption(f"Cite: {d['citation']}")
+    c1, c2, c3 = st.columns(3)
+    c1.download_button("⬇️ Request list (.csv)", CAT.request_csv(req), "humeta-data-request.csv", "text/csv")
+    c2.download_button("⬇️ Instructions (.md)", CAT.request_markdown(req), "humeta-data-request.md", "text/markdown")
+    c3.download_button("⬇️ R script to combine", CAT.request_r_script(req), "humeta-combine.R", "text/plain")
+    st.caption("Use each dataset only as its license and the participants' consent allow.")
