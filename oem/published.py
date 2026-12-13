@@ -114,9 +114,25 @@ def read_table(filename: str, data: bytes) -> dict[str, pd.DataFrame]:
     out = {}
     for sheet, df in sheets.items():
         df = df.dropna(axis=1, how="all").dropna(axis=0, how="all")
-        df.columns = [str(c).strip() for c in df.columns]
-        df = df.loc[:, [not c.lower().startswith("unnamed:") or df[c].notna().any() for c in df.columns]]
+        df.columns = unique_headers(df.columns)
+        df = df.loc[:, [not c.lower().startswith("unnamed:") or df.iloc[:, i].notna().any()
+                        for i, c in enumerate(df.columns)]]
         out[str(sheet)] = df.fillna("").astype(str)
+    return out
+
+
+def unique_headers(columns) -> list[str]:
+    """Column names, trimmed, with repeats told apart: 'Other', 'Other (2)', 'Other (3)'.
+
+    Survey exports often repeat a header (an "Other" under several questions), and pandas renames repeats 'Other.1',
+    'Other.2'; both are turned into the same readable form, so every column can be described on its own."""
+    out, seen = [], {}
+    for c in columns:
+        name = re.sub(r"\.\d+$", "", str(c).strip()) if re.search(r"\.\d+$", str(c).strip()) and \
+            re.sub(r"\.\d+$", "", str(c).strip()) in seen else str(c).strip()
+        name = name or "Unnamed"
+        seen[name] = seen.get(name, 0) + 1
+        out.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
     return out
 
 
@@ -210,7 +226,7 @@ def profile_columns(df: pd.DataFrame) -> list[Column]:
     rows, _ = participant_rows(df)
     out = []
     for pos, header in enumerate(df.columns):
-        values = [str(v).strip() for v in rows[header].tolist()]
+        values = [str(v).strip() for v in rows.iloc[:, pos].tolist()]
         given = [v for v in values if v.lower() not in MISSING_WORDS]
         nums = [x for x in (_number(v) for v in given) if x is not None]
         distinct = sorted(set(given))
@@ -343,17 +359,133 @@ def suggest(df: pd.DataFrame, text: str = "", lib: Library | None = None) -> lis
             "observed": _observed(col),
             "standard": standard,
         })
-    # name each run of 0/1 columns by its first and last column, e.g. "Checklist: To Relax ... To reduce Tension"
-    runs: dict[str, list[dict]] = {}
-    for r in rows:
-        if r["construct"].startswith("Checklist or codes starting at"):
-            runs.setdefault(r["construct"], []).append(r)
-    for label, members in runs.items():
-        first, last = members[0]["label"][:28], members[-1]["label"][:28]
-        new = f"Checklist or codes: {first}" + (f" ... {last}" if len(members) > 1 else "")
-        for r in members:
-            r["construct"] = new
+    split_checklists(rows)
+    name_other_columns(rows)
     return rows
+
+
+#: What a run of answer columns is about, from words in its column names (checked nearest column first)
+GROUPS = [
+    ("gender", "Gender", re.compile(r"\b(male|female|man|woman|men|women|transgender|non-?binary|gender|genderqueer|"
+                                    r"agender|two-?spirit)\b", re.I)),
+    ("race_ethnicity", "Race and ethnicity", re.compile(
+        r"\b(race|ethnic\w*|white|caucasian|black|african|asian|latin[oax(]*\w*|hispanic|hipanic|hawaiian|pacific|"
+        r"american indian|alaska\w*|native|middle eastern)\b", re.I)),
+    ("college", "College or major", re.compile(
+        r"\b(college|school of|major|department|undecided|undeclared|business|buisness|engineering|education|"
+        r"agriculture|natural resources|arts|letters|humanities|social science|natural science|nursing|"
+        r"communication|music|medicine)\b", re.I)),
+    ("language", "Language", re.compile(r"\b(english|spanish|language|mandarin|arabic|french)\b", re.I)),
+    ("year", "Year in school", re.compile(r"\b(freshman|sophomore|junior|senior|first-?year|graduate student)\b", re.I)),
+]
+#: An "Other" answer column: "Other", "Other (2)", "Other:", "Other (please specify)", "Not listed"; not "Other Inside"
+OTHER = re.compile(r"^\s*(other\s*(\(\d+\))?\s*[:(\-–]?\s*((please\s+)?specify\)?|write[- ]in\)?)?|"
+                   r"prefer to self-?describe|self-?describe|not listed)\s*(\(\d+\))?\s*$", re.I)
+
+
+def other_group(rows: list[dict], i: int) -> tuple[str, str] | None:
+    """(name part, label) of what an "Other" column at ``rows[i]`` belongs to, from the columns just before it.
+
+    Checks the two nearest columns before it (skipping other "Other" columns) for a name or standard variable that
+    says what the group is; falls back to the nearest column's own name."""
+    previous = [r for r in reversed(rows[max(0, i - 6):i]) if not OTHER.match(r["original"])]
+    for r in previous[:2]:  # the nearest two columns decide
+        if r.get("standard", "").startswith("race_eth"):
+            return "race_ethnicity", "Race and ethnicity"
+        for key, label, pattern in GROUPS:
+            if pattern.search(r["original"]):
+                return key, label
+    if previous:
+        near = previous[0]["label"] or previous[0]["original"]
+        return "", f"after {near}"
+    return None
+
+
+def column_group(r: dict) -> tuple[str, str] | None:
+    """(key, label) of the group a column's own name says it belongs to: 'Male' -> gender."""
+    if r.get("standard", "").startswith("race_eth"):
+        return "race_ethnicity", "Race and ethnicity"
+    for key, label, pattern in GROUPS:
+        if pattern.search(r["original"]):
+            return key, label
+    return None
+
+
+def split_checklists(rows: list[dict]) -> None:
+    """Split each run of side-by-side 0/1 columns into its groups, and name them.
+
+    Gender, race and ethnicity, and college checkboxes often sit next to each other in one export; each becomes its
+    own construct ("Gender", "Race and ethnicity", "College or major"). "Other" columns join the group they follow;
+    a column the rules don't recognize joins a group only when it sits between two columns of that group. Columns
+    left over keep a checklist named by its first and last column. Standard variables keep their construct."""
+    runs: dict[str, list[int]] = {}
+    for i, r in enumerate(rows):
+        if r["construct"].startswith("Checklist or codes starting at") or (
+                r.get("kind") == "binary" and r.get("standard", "").startswith("race_eth")):
+            runs.setdefault(r["construct"] if not r.get("standard") else f"_std{i}", []).append(i)
+    # race standard columns sit inside a run: join them to the run around them
+    ordered = sorted((idx for members in runs.values() for idx in members))
+    segments, current = [], []
+    for idx in ordered:
+        if current and idx != current[-1] + 1:
+            segments.append(current)
+            current = []
+        current.append(idx)
+    if current:
+        segments.append(current)
+    for seg in segments:
+        groups = []
+        for idx in seg:
+            r = rows[idx]
+            g = other_group(rows, idx) if OTHER.match(r["original"]) else column_group(r)
+            groups.append(g if g and not g[1].startswith("after") else None)
+        # an unrecognized column joins a group only between two columns of that group
+        for k, g in enumerate(groups):
+            if g is None:
+                before = next((x for x in reversed(groups[:k]) if x), None)
+                after = next((x for x in groups[k + 1:] if x), None)
+                if before and before == after:
+                    groups[k] = before
+        start = 0
+        for k in range(1, len(seg) + 1):
+            if k == len(seg) or groups[k] != groups[start]:
+                part = [rows[idx] for idx in seg[start:k]]
+                if groups[start]:
+                    label = groups[start][1]
+                else:
+                    first, last = part[0]["label"][:28], part[-1]["label"][:28]
+                    label = f"Checklist or codes: {first}" + (f" ... {last}" if len(part) > 1 else "")
+                for r in part:
+                    if r["construct"] != "Standard variable":
+                        r["construct"] = label
+                start = k
+
+
+def name_other_columns(rows: list[dict]) -> None:
+    """Name each "Other" column by the group it follows: 'Other' after 'Male' -> other_gender, "Other: gender"."""
+    used = {r["name"] for r in rows}
+    for i, r in enumerate(rows):
+        if r.get("standard") or not OTHER.match(r["original"]):
+            continue
+        group = other_group(rows, i)
+        if not group:
+            continue
+        key, label = group
+        used.discard(r["name"])
+        # "other_" + the group's construct code (as metacode makes it from the label): other_gender
+        name = naming.slugify(f"other_{label}" if key else "other", naming.MAX_LENGTH)
+        if name in used:
+            name = naming.deduplicate(list(used) + [name])[-1]
+        used.add(name)
+        r["name"] = name
+        r["auto_other"] = name  # renamed to the group's construct code if the researcher renames or links the group
+        r["label"] = f"Other: {label[0].lower() + label[1:] if not label.startswith('after') else label}"
+        before = rows[i - 1] if i else None
+        if before and before.get("construct") and before["construct"] != "Standard variable" and \
+                before.get("kind") == r.get("kind"):
+            r["construct"] = before["construct"]  # stays with its checklist
+        elif r.get("construct") in ("", "Other measures", "Free-text answers") or before is None:
+            r["construct"] = label if not label.startswith("after") else r["construct"]
 
 
 def _observed(col: Column) -> str:
@@ -434,6 +566,18 @@ def standardize(rows: list[dict], study: dict, lib: Library) -> list[dict]:
     * a column linked to a Library instrument and given its item number gets the instrument's standard item name;
     * a column the researcher matched to a variable already in the catalog ("same item as in another study") gets
       that variable's name and metadata code."""
+    used = {r["name"] for r in rows if r.get("include")}
+    linked = study.get("shared_constructs") or {}
+    for r in rows:  # an "Other" is named other_<its construct's metadata code>, unless the researcher renamed it
+        construct = (r.get("construct") or "").strip()
+        if r.get("include") and r.get("auto_other") and r["name"] == r["auto_other"] and construct and \
+                not construct.startswith("Checklist or codes"):
+            code = linked.get(construct) or metacode.construct_code(lib, {"label": construct})
+            name = naming.slugify(f"other_{code}", naming.MAX_LENGTH)
+            if name not in used:
+                used.discard(r["name"])
+                used.add(name)
+                r["name"], r["label"] = name, f"Other: {construct[0].lower() + construct[1:]}"
     instruments = study.get("shared_instruments") or {}
     numbers = study.get("item_numbers") or {}
     same = study.get("same_as") or {}

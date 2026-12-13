@@ -226,3 +226,100 @@ def test_renamed_copy_of_the_data(lib):
     data = list(csv.reader(io.StringIO(P.renamed_data(table(), rows).decode())))
     assert data[0][:2] == ["participant_id", "cn_1_oneness"] and len(data) == 5  # header + 4 people, no summary row
     assert "Notes column" not in data[0] and "notes_column" not in data[0]  # unticked: left out
+
+
+@pytest.mark.parametrize("kind", ["csv", "xlsx"])
+def test_repeated_headers_are_told_apart(kind, lib):
+    """Survey exports repeat headers (an 'Other' under several questions, sometimes with a trailing space)."""
+    header = ["ID", "Male", "Other", "White", "Other ", "Education", "Other", "Q3.1"]
+    rows = [[str(i), "1", "a" if i == 3 else "", "1", "x" if i == 2 else "", "1", "y" if i == 4 else "", "2"]
+            for i in range(1, 6)]
+    if kind == "csv":
+        buf = io.StringIO()
+        csv.writer(buf).writerows([header] + rows)
+        data = buf.getvalue().encode()
+    else:
+        from openpyxl import Workbook
+        wb = Workbook()
+        for r in [header] + rows:
+            wb.active.append(r)
+        out = io.BytesIO()
+        wb.save(out)
+        data = out.getvalue()
+    df = P.read_table(f"data.{kind}", data)[next(iter(P.read_table(f"data.{kind}", data)))]
+    assert list(df.columns) == ["ID", "Male", "Other", "White", "Other (2)", "Education", "Other (3)", "Q3.1"]
+    suggestions = P.suggest(df, "", lib)
+    assert len({r["name"] for r in suggestions}) == len(suggestions)
+    files = P.build_package(suggestions, study(), lib)
+    assert "Other (3)" in files["crosswalk.csv"].decode()
+    assert P.renamed_data(df, P.standardize(suggestions, study(), lib))
+
+
+def test_other_columns_are_named_by_the_group_they_follow(lib):
+    header = ["ID", "Male", "Female", "Transgender", "Other", "White/ Caucasian", "Asian/ Asian American", "Other",
+              "Agriculture and Natural Resources", "Education", "Other", "Undecided", "Dog", "Cat", "Other"]
+    rows = [[str(i)] + ["1" if (i + j) % 2 else "" for j in range(14)] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    df = P.read_table("data.csv", buf.getvalue().encode())["data"]
+    s = {r["original"]: r for r in P.suggest(df, "", lib)}
+    assert s["Other"]["name"] == "other_gender" and s["Other"]["label"] == "Other: gender"
+    assert s["Other (2)"]["name"] == "other_race_and_ethnicity"
+    assert s["Other (3)"]["name"] == "other_college_or_major"
+    assert s["Other (4)"]["name"] == "other" and s["Other (4)"]["label"] == "Other: after Cat"
+    assert s["Other"]["construct"] == s["Transgender"]["construct"]  # stays with its checklist
+
+
+
+def test_side_by_side_checkboxes_split_into_groups(lib):
+    header = ["ID", "Male", "Female", "Transgender", "Other", "White/ Caucasian", "Asian/ Asian American", "Other",
+              "Agriculture and Natural Resources", "Eli Broad College of Buisness", "Other", "Undecided", "River",
+              "Plants", "Animals"]
+    rows = [[str(i)] + ["1" if (i + j) % 2 else "" for j in range(14)] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    s = {r["original"]: r for r in P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)}
+    assert {s[c]["construct"] for c in ("Male", "Female", "Transgender", "Other")} == {"Gender"}
+    assert s["White/ Caucasian"]["construct"] == "Standard variable"
+    assert s["Other (2)"]["construct"] == "Race and ethnicity" and s["Other (2)"]["name"] == "other_race_and_ethnicity"
+    assert {s[c]["construct"] for c in ("Agriculture and Natural Resources", "Eli Broad College of Buisness",
+                                        "Other (3)", "Undecided")} == {"College or major"}
+    assert {s[c]["construct"] for c in ("River", "Plants", "Animals")} == {"Checklist or codes: River ... Animals"}
+
+
+def test_other_means_an_other_answer_not_any_name_starting_with_other():
+    for h in ("Other", "Other (2)", "Other:", "Other (please specify)", "Other - specify", "Not listed",
+              "Prefer to self-describe"):
+        assert P.OTHER.match(h), h
+    for h in ("Other Inside", "Others in my class", "Otherwise"):
+        assert not P.OTHER.match(h), h
+
+
+def test_other_takes_the_group_name_the_researcher_gives(lib):
+    header = ["ID", "To relax", "To have fun", "Other", "Age"]
+    rows = [[str(i), "1" if i % 2 else "", "1", "" if i % 3 else "1", "20"] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    rows = P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)
+    other = next(r for r in rows if r["original"] == "Other")
+    assert other["name"] == "other"  # nothing in the headers says what the list is about
+    for r in rows:
+        if r["construct"].startswith("Checklist or codes"):
+            r["construct"] = "Outdoor motivations"  # the researcher names the group
+    other = next(r for r in P.standardize(rows, study(), lib) if r["original"] == "Other")
+    assert other["name"] == "other_outdoor_motivations" and other["label"] == "Other: outdoor motivations"
+
+
+def test_other_is_named_by_the_linked_constructs_code(lib):
+    header = ["ID", "I fit in", "I belong", "Other", "Age"]
+    rows = [[str(i), "1" if i % 2 else "", "1", "" if i % 3 else "1", "20"] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    rows = P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)
+    for r in rows:
+        if r["construct"].startswith("Checklist or codes"):
+            r["construct"] = "Belonging"
+    s = study()
+    s["shared_constructs"] = {"Belonging": "sense_of_belonging"}
+    other = next(r for r in P.standardize(rows, s, lib) if r["original"] == "Other")
+    assert other["name"] == "other_sense_of_belonging"
