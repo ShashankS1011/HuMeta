@@ -264,8 +264,8 @@ def test_other_columns_are_named_by_the_group_they_follow(lib):
     df = P.read_table("data.csv", buf.getvalue().encode())["data"]
     s = {r["original"]: r for r in P.suggest(df, "", lib)}
     assert s["Other"]["name"] == "other_gender" and s["Other"]["label"] == "Other: gender"
-    assert s["Other (2)"]["name"] == "other_race_ethnicity"
-    assert s["Other (3)"]["name"] == "other_college"
+    assert s["Other (2)"]["name"] == "other_race_and_ethnicity"
+    assert s["Other (3)"]["name"] == "other_college_or_major"
     assert s["Other (4)"]["name"] == "other" and s["Other (4)"]["label"] == "Other: after Cat"
     assert s["Other"]["construct"] == s["Transgender"]["construct"]  # stays with its checklist
 
@@ -281,7 +281,7 @@ def test_side_by_side_checkboxes_split_into_groups(lib):
     s = {r["original"]: r for r in P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)}
     assert {s[c]["construct"] for c in ("Male", "Female", "Transgender", "Other")} == {"Gender"}
     assert s["White/ Caucasian"]["construct"] == "Standard variable"
-    assert s["Other (2)"]["construct"] == "Race and ethnicity" and s["Other (2)"]["name"] == "other_race_ethnicity"
+    assert s["Other (2)"]["construct"] == "Race and ethnicity" and s["Other (2)"]["name"] == "other_race_and_ethnicity"
     assert {s[c]["construct"] for c in ("Agriculture and Natural Resources", "Eli Broad College of Buisness",
                                         "Other (3)", "Undecided")} == {"College or major"}
     assert {s[c]["construct"] for c in ("River", "Plants", "Animals")} == {"Checklist or codes: River ... Animals"}
@@ -308,3 +308,18 @@ def test_other_takes_the_group_name_the_researcher_gives(lib):
             r["construct"] = "Outdoor motivations"  # the researcher names the group
     other = next(r for r in P.standardize(rows, study(), lib) if r["original"] == "Other")
     assert other["name"] == "other_outdoor_motivations" and other["label"] == "Other: outdoor motivations"
+
+
+def test_other_is_named_by_the_linked_constructs_code(lib):
+    header = ["ID", "I fit in", "I belong", "Other", "Age"]
+    rows = [[str(i), "1" if i % 2 else "", "1", "" if i % 3 else "1", "20"] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    rows = P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)
+    for r in rows:
+        if r["construct"].startswith("Checklist or codes"):
+            r["construct"] = "Belonging"
+    s = study()
+    s["shared_constructs"] = {"Belonging": "sense_of_belonging"}
+    other = next(r for r in P.standardize(rows, s, lib) if r["original"] == "Other")
+    assert other["name"] == "other_sense_of_belonging"

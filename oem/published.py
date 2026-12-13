@@ -472,12 +472,13 @@ def name_other_columns(rows: list[dict]) -> None:
             continue
         key, label = group
         used.discard(r["name"])
-        name = naming.slugify(f"other_{key}" if key else "other", naming.MAX_LENGTH)
+        # "other_" + the group's construct code (as metacode makes it from the label): other_gender
+        name = naming.slugify(f"other_{label}" if key else "other", naming.MAX_LENGTH)
         if name in used:
             name = naming.deduplicate(list(used) + [name])[-1]
         used.add(name)
         r["name"] = name
-        r["auto_other"] = name if not key else ""  # named later from the group, once the researcher names it
+        r["auto_other"] = name  # renamed to the group's construct code if the researcher renames or links the group
         r["label"] = f"Other: {label[0].lower() + label[1:] if not label.startswith('after') else label}"
         before = rows[i - 1] if i else None
         if before and before.get("construct") and before["construct"] != "Standard variable" and \
@@ -566,11 +567,13 @@ def standardize(rows: list[dict], study: dict, lib: Library) -> list[dict]:
     * a column the researcher matched to a variable already in the catalog ("same item as in another study") gets
       that variable's name and metadata code."""
     used = {r["name"] for r in rows if r.get("include")}
-    for r in rows:  # an unnamed group's "Other" takes the group's name once the researcher gives it one
+    linked = study.get("shared_constructs") or {}
+    for r in rows:  # an "Other" is named other_<its construct's metadata code>, unless the researcher renamed it
         construct = (r.get("construct") or "").strip()
         if r.get("include") and r.get("auto_other") and r["name"] == r["auto_other"] and construct and \
                 not construct.startswith("Checklist or codes"):
-            name = naming.slugify(f"other_{construct}", naming.MAX_LENGTH)
+            code = linked.get(construct) or metacode.construct_code(lib, {"label": construct})
+            name = naming.slugify(f"other_{code}", naming.MAX_LENGTH)
             if name not in used:
                 used.discard(r["name"])
                 used.add(name)
