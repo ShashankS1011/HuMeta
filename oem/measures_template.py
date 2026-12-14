@@ -88,6 +88,8 @@ HELP = [
      "counts, e.g. a river, stream, or creek is drawn. Response options: e.g. 0 = Absent; 1 = Present.\n"
      "• Rubric criterion: a criterion scored at levels, e.g. 0 = Missing; 1 = Emerging; 2 = Proficient.\n"
      "• Open response: free text, such as an answer to an open question or a quote.\n"
+     "  Answers that are numbers or letters? Describe them in Response options, e.g. Number of hours per week, "
+     "or A = Very close; B = Close; ... (letter codes are kept as written).\n"
      "• Score: calculated from a measure's items. Say how, e.g. Mean of items 1-21, items 3, 11, 12 reverse-scored.\n"
      "• Theme: built from codes (qualitative). Say how, e.g. Present if Peer support or Faculty support is coded.\n"
      "• Participant ID, Demographic, Other, or Leave out (not shared): no measure needed."),
@@ -376,8 +378,10 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
                 problems.append(f"{where}: give its response options (code = label; code = label).")
             elif unlabelled_options(options):
                 problems.append(f"{where}: add labels to the response options ({options.strip()}).")
-            elif not parse_options(options):
+            elif not parse_options(options) and re.search(r"(?:^|;)\s*-?\d+\s*[=:]", options):
                 problems.append(f"{where}: write response options as code = label; code = label.")
+            # anything else (e.g. "Number of hours per week", or letter codes "A = ...; B = ...") is kept as a
+            # description of the answers
         if c["kind"] in DERIVED_KINDS:
             if not calculation:
                 problems.append(f"{where}: say how the {what} is " + ("calculated." if what == "score" else "built."))
@@ -461,6 +465,9 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
                 sid = scale_for(options) if kind != "Open response" else ""
                 if sid:
                     r["scale"] = sid
+                elif options and kind != "Open response":  # answers described in words: a number, letters, ...
+                    r["scale"] = ""
+                    r["notes"] = f"Responses: {options.strip().rstrip('.')}."
                 if kind == "Open response":
                     r["kind"], r["scale"], r["sensitivity"] = "text", "", "quasi_identifier"
                     r["notes"] = "Free text. Review before sharing: free text can identify people."

@@ -191,3 +191,15 @@ def test_measure_score_is_required_and_its_column_linked(lib):
     assert age["measure_kind"] == "Score" and age["notes"].startswith("Measure score of ")
     assert "Factor score. One-factor CFA" in age["notes"]
     assert next(iter(extra["measure_scores"].values()))["method"] == "Factor score"
+
+
+
+def test_answers_described_in_words_are_kept(lib):
+    rows = P.suggest(table(), PAPER, lib)
+    template, problems = MT.read_template(fill_template(MT.make_template(rows)))
+    for c in template["columns"]:
+        if c["header"] == "CN_2.Community":
+            c["options"] = "Number of hours per week"
+    applied, _ = MT.apply_template(rows, template, lib)
+    two = next(r for r in applied if r["original"] == "CN_2.Community")
+    assert two["scale"] == "" and two["notes"] == "Responses: Number of hours per week."
