@@ -48,9 +48,16 @@ SCORE_METHODS = ["Sum of items", "Mean of items", "Factor score", "IRT or Rasch 
                  "No overall score (items used separately)"]
 NEEDS_DETAILS = {"Factor score", "IRT or Rasch score", "Qualitative theme(s)", "Rubric total or level",
                  "Other (describe in details)"}
-ITEM_HEAD = ["Column", "Header in your data", "Measure", "Construct (fills in)", "What is this column?",
+ITEM_HEAD = ["Column", "What is this column?", "Header in your data", "Measure", "Construct (fills in)",
              "Item or code number", "Wording (item), definition (code), or description",
              "Response options (code = label; code = label)", "Score or theme: how it is calculated or built"]
+#: Items sheet fields, by header (older templates had another order: reading goes by the header row)
+ITEM_FIELDS = {"column": "column", "what is this column?": "kind", "header in your data": "header",
+               "measure": "measure", "construct (fills in)": "construct", "item or code number": "number",
+               "wording (item), definition (code), or description": "wording",
+               "response options (code = label; code = label)": "options",
+               "score or theme: how it is calculated or built": "calculation"}
+LISTS_SHEET = "Dropdown choices"
 #: The kinds of measure: the HuMeta profile's data collection methods, the list Module 1 uses (id, label)
 METHODS = [
     ("survey", "Survey or questionnaire"), ("assessment", "Test or assessment"), ("interview", "Interview"),
@@ -189,19 +196,32 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
                                                  else "")
         # a formula pointing at the measure's row, so renaming the measure renames it here too
         measure = f"={MEASURES_SHEET}!$C${measure_row[r['construct']]}" if measured and r["construct"] in measure_row else ""
-        its.append([r["column"], r["original"], measure,
-                    f'=IFERROR(INDEX({MEASURES_SHEET}!$A:$A,MATCH(C{i},{MEASURES_SHEET}!$C:$C,0)),"")',
-                    kind, number, wording, options, ""])
-        its.cell(row=i, column=4).fill = auto
+        its.append([r["column"], kind, r["original"], measure,
+                    f'=IFERROR(INDEX({MEASURES_SHEET}!$A:$A,MATCH(D{i},{MEASURES_SHEET}!$C:$C,0)),"")',
+                    number, wording, options, ""])
+        its.cell(row=i, column=5).fill = auto
 
-    lists = wb.create_sheet("Lists")
-    lists.append(["Kinds of measure (Module 1)", "What a column can be", "Measure scores", "Data columns"])
+    # the menus' choices: a sheet HuMeta needs, hidden, that says what it is if someone opens it
+    lists = wb.create_sheet(LISTS_SHEET)
+    lists.append(["HuMeta uses this sheet for the template's dropdown menus. You don't need to look at it or change it."])
+    lists.append(["Kinds of measure (Module 1)", "What a column can be", "Measure scores", "Columns in your data"])
     headers = [r["original"] for r in rows]
     for i in range(max(len(METHODS), len(KINDS), len(SCORE_METHODS), len(headers))):
         lists.append([METHODS[i][1] if i < len(METHODS) else None, KINDS[i] if i < len(KINDS) else None,
                       SCORE_METHODS[i] if i < len(SCORE_METHODS) else None, headers[i] if i < len(headers) else None])
+    lists["A1"].font = Font(bold=True, color="9C0006")
     lists.sheet_state = "hidden"
-    for sheet, widths in ((ms, [32, 60, 36, 40, 44, 30, 60, 30]), (its, [8, 32, 32, 28, 18, 10, 60, 50, 50])):
+    ref = lambda col, n: f"='{LISTS_SHEET}'!${col}$3:${col}${n + 2}"  # noqa: E731
+
+    # scores and themes stand out (yellow), as do columns left out (grey), whatever the researcher picks
+    from openpyxl.formatting.rule import FormulaRule
+    span = f"A2:I{len(rows) + 201}"
+    its.conditional_formatting.add(span, FormulaRule(formula=['OR($B2="Score",$B2="Theme")'],
+                                                    fill=PatternFill("solid", fgColor="FFF2CC"), font=Font(bold=True)))
+    its.conditional_formatting.add(span, FormulaRule(formula=['$B2="Leave out"'],
+                                                    fill=PatternFill("solid", fgColor="EDEDED"),
+                                                    font=Font(color="808080", italic=True)))
+    for sheet, widths in ((ms, [32, 60, 36, 40, 44, 30, 60, 30]), (its, [8, 18, 32, 32, 28, 10, 60, 50, 50])):
         for i, w in enumerate(widths):
             sheet.column_dimensions[chr(65 + i)].width = w
         for cell in sheet[1]:
@@ -209,21 +229,21 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
             cell.alignment = Alignment(wrap_text=True, vertical="top")
         sheet.freeze_panes = "A2"
     last = max(len(rows) + 1, 2) + 200
-    methods = DataValidation(type="list", formula1=f"=Lists!$A$2:$A${len(METHODS) + 1}", allow_blank=True)
+    methods = DataValidation(type="list", formula1=ref("A", len(METHODS)), allow_blank=True)
     ms.add_data_validation(methods)
     methods.add("D2:D300")
-    scores = DataValidation(type="list", formula1=f"=Lists!$C$2:$C${len(SCORE_METHODS) + 1}", allow_blank=True)
+    scores = DataValidation(type="list", formula1=ref("C", len(SCORE_METHODS)), allow_blank=True)
     ms.add_data_validation(scores)
     scores.add("F2:F300")
-    score_cols = DataValidation(type="list", formula1=f"=Lists!$D$2:$D${max(len(headers), 1) + 1}", allow_blank=True)
+    score_cols = DataValidation(type="list", formula1=ref("D", max(len(headers), 1)), allow_blank=True)
     ms.add_data_validation(score_cols)
     score_cols.add("H2:H300")
-    kinds = DataValidation(type="list", formula1=f"=Lists!$B$2:$B${len(KINDS) + 1}", allow_blank=True)
+    kinds = DataValidation(type="list", formula1=ref("B", len(KINDS)), allow_blank=True)
     its.add_data_validation(kinds)
-    kinds.add(f"E2:E{last}")
+    kinds.add(f"B2:B{last}")
     measure_list = DataValidation(type="list", formula1=f"={MEASURES_SHEET}!$C$2:$C$300", allow_blank=True)
     its.add_data_validation(measure_list)
-    measure_list.add(f"C2:C{last}")
+    measure_list.add(f"D2:D{last}")
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -348,17 +368,22 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
     columns = []
     # a measure cell that still holds HuMeta's formula (=Measures!$C$5) and no saved value: look the name up
     measure_names = {i: _cell(r[2]) for i, r in enumerate(wb[MEASURES_SHEET].iter_rows(values_only=True), start=1)}
+    heads = [_cell(v).lower() for v in next(wb[ITEMS_SHEET].iter_rows(max_row=1, values_only=True))]
+    at = {ITEM_FIELDS[h]: i for i, h in enumerate(heads) if h in ITEM_FIELDS}
+    if not {"header", "kind", "measure"} <= set(at):
+        return {}, ["The Items sheet's header row has been changed. Download a fresh template from Module 7."]
     item_rows = [r for r in formulas[ITEMS_SHEET].iter_rows(min_row=2) if any(_cell(c.value) for c in r)]
-    resolved = []
-    for got, raw in zip(rows(ITEMS_SHEET, 9), item_rows):
-        f = _cell(raw[2].value) if len(raw) > 2 else ""
+    width = len(heads)
+    for got, raw in zip(rows(ITEMS_SHEET, width), item_rows):
+        f = _cell(raw[at["measure"]].value) if len(raw) > at["measure"] else ""
         m = re.fullmatch(rf"={MEASURES_SHEET}!\$?C\$?(\d+)", f)
-        if m and not got[2]:
-            got[2] = measure_names.get(int(m.group(1)), "")
-        resolved.append(got)
-    for column, header, measure, _construct, kind, number, wording, options, calculation in resolved:
-        c = {"column": column, "header": header, "kind": kind or "Item", "measure": measure, "number": number,
-             "wording": wording, "options": options, "calculation": calculation}
+        value = lambda field: got[at[field]] if field in at else ""  # noqa: E731
+        measure = value("measure") or (measure_names.get(int(m.group(1)), "") if m else "")
+        c = {"column": value("column"), "header": value("header"), "kind": value("kind") or "Item", "measure": measure,
+             "number": value("number"), "wording": value("wording"), "options": value("options"),
+             "calculation": value("calculation")}
+        column, header, kind, number, wording, options, calculation = (c[k] for k in (
+            "column", "header", "kind", "number", "wording", "options", "calculation"))
         columns.append(c)
         where = f"Items: {column} ({header})"
         if c["kind"] not in KINDS:

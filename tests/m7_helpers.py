@@ -24,9 +24,9 @@ def fill_template(data: bytes, *, reference: str = "10.1177/0013916508318748", d
             row[5].value = row[5].value or "Mean of items"
             first = False
     for row in wb["Items"].iter_rows(min_row=2):
-        header, kind = row[1].value, row[4].value
+        kind, header = row[1].value, row[2].value
         if header == derived:
-            row[4].value, row[8].value = "Score", "Sum of the drawing codes"
+            row[1].value, row[8].value = "Score", "Sum of the drawing codes"
         elif kind in ("Item", "Code", "Rubric criterion"):
             row[6].value = row[6].value or f"Wording of {header}"
             options = row[7].value or "1 = ; 2 = ; 3 = ; 4 ="

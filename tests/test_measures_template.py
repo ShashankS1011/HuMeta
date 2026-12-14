@@ -27,19 +27,22 @@ def test_template_is_prefilled_from_the_data(lib):
     people, _ = P.participant_rows(table())
     observed = {c: sorted(set(people[c]) - {""}) for c in people.columns}
     wb = load_workbook(io.BytesIO(MT.make_template(rows, observed=observed)))
-    assert wb.sheetnames == ["Start here", "Measures", "Items", "Lists"]
+    assert wb.sheetnames == ["Start here", "Measures", "Items", "Dropdown choices"]
+    assert wb["Dropdown choices"].sheet_state == "hidden" and "dropdown menus" in wb["Dropdown choices"]["A1"].value
     items = [[c.value for c in r] for r in wb["Items"].iter_rows(min_row=2)]
-    assert [c[1] for c in items] == list(table().columns)
-    kinds = {c[1]: c[4] for c in items}
+    assert [c[2] for c in items] == list(table().columns)
+    kinds = {c[2]: c[1] for c in items}
     assert kinds["ID (leave blank if no survey)"] == "Participant ID" and kinds["Age"] == "Demographic"
     assert kinds["CN_1.Oneness"] == "Item" and kinds["Notes column"] == "Leave out" and kinds["River"] == "Code"
-    one = next(c for c in items if c[1] == "CN_1.Oneness")
-    assert one[2] == "=Measures!$C$2" and one[3].startswith("=IFERROR(INDEX(Measures!")  # both follow the Measures sheet
+    one = next(c for c in items if c[2] == "CN_1.Oneness")
+    assert one[3] == "=Measures!$C$2" and one[4].startswith("=IFERROR(INDEX(Measures!")  # both follow the Measures sheet
     measures = [[c.value for c in r] for r in wb["Measures"].iter_rows(min_row=2)]
     assert measures[0][2].startswith("✏️ Name this measure (columns B–C") and measures[0][0] is None
     assert not any("Gender" == m[2] or "Free-text" in (m[2] or "") for m in measures)  # demographics aren't measures
     assert one[7] == "1 = ; 2 = ; 3 = ; 4 = "  # the values found, to label
-    assert next(c for c in items if c[1] == "River")[7] == "0 = Absent; 1 = Present"
+    assert next(c for c in items if c[2] == "River")[7] == "0 = Absent; 1 = Present"
+    rules = [r.formula[0] for rng in wb["Items"].conditional_formatting for r in rng.rules]
+    assert 'OR($B2="Score",$B2="Theme")' in rules  # scores and themes stand out
     assert "Construct  →  Measure  →  Items  →  Response options" in wb["Start here"]["B2"].value
 
 
@@ -118,9 +121,10 @@ def test_reads_a_measures_table_from_word_and_fills_the_template(lib):
     assert measures["Connectedness to Nature Scale"][:5] == ["Environmental connectedness", "Feeling part of nature.",
                                                          "Connectedness to Nature Scale", "Survey or questionnaire",
                                                          "10.1016/j.jenvp.2004.10.001"]
-    items = {r[1].value: [x.value for x in r] for r in wb["Items"].iter_rows(min_row=2)}
-    assert items["CN_1.Oneness"][2].startswith("=Measures!") and items["CN_1.Oneness"][4:6] == ["Item", "1"]
-    assert items["River"][4] == "Code" and items["River"][6].startswith("River")
+    items = {r[2].value: [x.value for x in r] for r in wb["Items"].iter_rows(min_row=2)}
+    assert items["CN_1.Oneness"][3].startswith("=Measures!") and items["CN_1.Oneness"][1] == "Item"
+    assert items["CN_1.Oneness"][5] == "1"
+    assert items["River"][1] == "Code" and items["River"][6].startswith("River")
     template, _ = MT.read_template(MT.make_template(rows, doc=doc))
     by = {c["header"]: c for c in template["columns"]}
     assert by["CN_1.Oneness"]["measure"] == "Connectedness to Nature Scale" and by["River"]["measure"] == "Drawing codes"
