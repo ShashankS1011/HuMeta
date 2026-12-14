@@ -26,12 +26,31 @@ import re
 from oem import naming
 
 THIS_STUDY = "THIS STUDY"
-KINDS = ["Item", "Derived score", "Participant ID", "Demographic", "Other", "Leave out"]
+#: What a data column can be. Items and codes belong to a measure; codes are categories applied when coding
+#: interviews, observations, drawings, or other artifacts; rubric criteria are scored at levels.
+KINDS = ["Item", "Code", "Rubric criterion", "Open response", "Derived score", "Participant ID", "Demographic",
+         "Other", "Leave out"]
+MEASURED_KINDS = {"Item", "Code", "Rubric criterion", "Open response"}
 CONSTRUCT_HEAD = ["Construct", "Definition (one sentence)"]
-MEASURE_HEAD = ["Measure", "Construct it measures", "Reference (DOI, citation, or THIS STUDY)",
-                "Response options (for all its items)"]
-COLUMN_HEAD = ["Column", "Header in your data", "What is this column?", "Measure", "Item number", "Item wording",
-               "Response options (if different)", "How the derived score is calculated"]
+MEASURE_HEAD = ["Measure", "Construct it measures", "Kind of measure", "Reference (DOI, citation, or THIS STUDY)",
+                "Response options, code values, or rubric levels (for all its columns)"]
+COLUMN_HEAD = ["Column", "Header in your data", "What is this column?", "Measure", "Item or code number",
+               "Wording (item), definition (code), or description (rubric criterion)",
+               "Response options or levels (if different)", "How the derived score is calculated"]
+#: The kinds of measure: the HuMeta profile's data collection methods, the list Module 1 uses (id, label)
+METHODS = [
+    ("survey", "Survey or questionnaire"), ("assessment", "Test or assessment"), ("interview", "Interview"),
+    ("focus_group", "Focus group"), ("observation", "Observation (non-participant)"),
+    ("ethnography", "Ethnography / participant observation"), ("diaries", "Diaries, journals, or reflective writing"),
+    ("recording", "Audio or video recording"), ("visual_methods", "Visual or arts-based methods (e.g., photo "
+     "elicitation, photovoice, drawing)"), ("artifacts", "Work samples, documents, or artifacts produced by "
+     "participants (e.g., student work)"), ("experiment", "Experiment (laboratory, field, or web-based)"),
+    ("archival_research", "Archival research"), ("corpus_collection", "Assembling a corpus of texts, images, or media"),
+    ("web_platform_data", "Web or platform data collection"), ("learning_analytics", "Learning analytics or system "
+     "log data"), ("institutional_records", "Institutional or administrative records"),
+    ("practice_based", "Practice-based or creative making"), ("other_method", "Other"),
+]
+METHOD_BY_LABEL = {label.lower(): mid for mid, label in METHODS} | {mid: mid for mid, _ in METHODS}
 HELP = [
     ("How a study's measures fit together", ""),
     ("", "Construct  →  measured by a Measure (with a Reference)  →  made of Items  →  each with Response options"),
@@ -39,14 +58,32 @@ HELP = [
     ("", ""),
     ("1 · Constructs", "What the study measured, each with a one-sentence definition. Example: Environmental "
                        "connectedness — the feeling of being part of the natural world."),
-    ("2 · Measures", "The instrument or set of questions used for each construct. Reference: the DOI or citation of a "
-                     "published instrument (e.g. 10.1016/j.jenvp.2004.10.001), or THIS STUDY for questions your team "
-                     "wrote. Response options: the choices for all its items, e.g. 1 = Strongly agree; 2 = Agree; "
-                     "3 = Disagree; 4 = Strongly disagree."),
-    ("3 · Columns", "Every column in your data file, already listed. Say what each is: an Item (give its Measure, "
-                    "item number, and wording), a Derived score (give its Measure or construct and how it is "
-                    "calculated, e.g. Mean of items 1-21, reverse-scored, so 4 is high connectedness), the Participant "
-                    "ID, a Demographic, Other, or Leave out (not shared)."),
+    ("2 · Measures", "How each construct was measured: a survey or test, an interview or focus-group protocol with "
+                     "its coding scheme, an observation protocol, a rubric or coding scheme for drawings, writing, or "
+                     "other work. Kind of measure: from the list (the same list as HuMeta's Module 1). Reference: the "
+                     "DOI or citation of a published instrument or coding scheme (e.g. 10.1016/j.jenvp.2004.10.001), "
+                     "or THIS STUDY for ones your team made. Response options: the choices for all its items (e.g. "
+                     "1 = Strongly agree; 2 = Agree; 3 = Disagree; 4 = Strongly disagree), the values of its codes "
+                     "(e.g. 0 = Absent; 1 = Present, or a count), or its rubric levels (e.g. 0 = Missing; 1 = "
+                     "Emerging; 2 = Proficient)."),
+    ("3 · Columns", "Every column in your data file, already listed. Say what each is:\n"
+                    "• Item: a question or prompt participants answered (give its wording).\n"
+                    "• Code: a category applied when coding interviews, observations, drawings, or other work "
+                    "(give its definition, e.g. River: a river, stream, or creek is drawn).\n"
+                    "• Rubric criterion: a criterion scored at levels (give a description).\n"
+                    "• Open response: free text, such as an answer to an open question or a transcript excerpt.\n"
+                    "• Derived score: calculated from other columns (say how, e.g. Mean of items 1-21, reverse-scored; "
+                    "or Number of natural features coded).\n"
+                    "• Participant ID, Demographic, Other, or Leave out (not shared)."),
+    ("", ""),
+    ("Examples", "Survey: Environmental connectedness → Connectedness to Nature Scale (Survey; 10.1016/j.jenvp.2004."
+                 "10.001) → items CN_1 … CN_14, 1 = Strongly agree … 5 = Strongly disagree.\n"
+                 "Interview: Sense of belonging → Belonging interview coding scheme (Interview; THIS STUDY) → codes "
+                 "Peer support, Faculty support, Isolation, each 0 = Absent; 1 = Present.\n"
+                 "Drawings: Natural environment model → Drawing codes (Visual or arts-based methods; THIS STUDY) → "
+                 "codes River, Plants, Animals → derived score NaturalSum = number of natural features coded.\n"
+                 "Observation: Instructor practices → COPUS (Observation; DOI) → codes Lec, PQ, CQ per 2-minute "
+                 "interval, 0/1."),
     ("", ""),
     ("Tips", "HuMeta filled in its best guesses from your column names and any survey or paper you uploaded: correct "
              "them. Use the dropdowns so names match across sheets. Response options are written as code = label, "
@@ -91,7 +128,9 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None) -> by
     for g in measures:
         members = [r for r in rows if r.get("construct") == g]
         source = next((r.get("source") for r in members if r.get("source")), "")
-        m.append([g, g, source, _options_text(members[0]) if members else ""])  # the researcher decides the reference
+        kind = "Visual or arts-based methods (e.g., photo elicitation, photovoice, drawing)" if members and \
+            members[0].get("kind") == "binary" and not members[0].get("group_question") else ""
+        m.append([g, g, kind, source, _options_text(members[0]) if members else ""])  # the researcher decides the reference
     cols = wb.create_sheet("3 Columns")
     cols.append(COLUMN_HEAD)
     for r in rows:
@@ -99,19 +138,30 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None) -> by
                 "Demographic" if r.get("standard") else
                 "Leave out" if not r.get("include") else
                 "Derived score" if r.get("construct") == "Derived scores" else
-                "Other" if r.get("construct") in ("Other measures", "Free-text answers", "") else "Item")
-        cols.append([r["column"], r["original"], kind, r["construct"] if kind == "Item" else "",
+                "Open response" if r.get("kind") == "text" else
+                "Other" if r.get("construct") in ("Other measures", "") else
+                "Code" if r.get("kind") == "binary" and not r.get("group_question") else "Item")
+        measured = kind in MEASURED_KINDS
+        cols.append([r["column"], r["original"], kind, r["construct"] if measured else "",
                      _guess_number(r["original"]) if kind == "Item" else "",
                      re.sub(r"\s*\[[^\]]*\]$", "", r.get("item_text") or "") if kind == "Item" else "",
                      "", ""])
-    for sheet, widths in ((c, [36, 90]), (m, [36, 36, 48, 70]), (cols, [8, 36, 18, 36, 12, 70, 40, 60])):
+    lists = wb.create_sheet("Lists")
+    lists.append(["Kinds of measure (Module 1)", "What a column can be"])
+    for i in range(max(len(METHODS), len(KINDS))):
+        lists.append([METHODS[i][1] if i < len(METHODS) else None, KINDS[i] if i < len(KINDS) else None])
+    lists.sheet_state = "hidden"
+    for sheet, widths in ((c, [36, 90]), (m, [36, 36, 40, 48, 70]), (cols, [8, 36, 18, 36, 12, 70, 40, 60])):
         for i, w in enumerate(widths):
             sheet.column_dimensions[chr(65 + i)].width = w
         for cell in sheet[1]:
             cell.font, cell.fill = Font(bold=True), head
         sheet.freeze_panes = "A2"
     last = max(len(rows) + 1, 2)
-    kinds = DataValidation(type="list", formula1='"' + ",".join(KINDS) + '"', allow_blank=True)
+    kinds = DataValidation(type="list", formula1=f"=Lists!$B$2:$B${len(KINDS) + 1}", allow_blank=True)
+    methods = DataValidation(type="list", formula1=f"=Lists!$A$2:$A${len(METHODS) + 1}", allow_blank=True)
+    m.add_data_validation(methods)
+    methods.add("C2:C200")
     cols.add_data_validation(kinds)
     kinds.add(f"C2:C{last + 200}")
     measure_list = DataValidation(type="list", formula1="='2 Measures'!$A$2:$A$200", allow_blank=True)
@@ -132,7 +182,7 @@ def _guess_number(header: str):
 
 def _options_text(r: dict) -> str:
     if r.get("kind") == "binary":
-        return "0 = Not selected; 1 = Selected"
+        return "0 = Not selected; 1 = Selected" if r.get("group_question") else "0 = Absent; 1 = Present"
     return ""
 
 
@@ -167,8 +217,12 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
     rows = lambda name: [[_cell(v) for v in r] for r in wb[name].iter_rows(min_row=2, values_only=True)  # noqa: E731
                          if any(_cell(v) for v in r)]
     constructs = {r[0]: (r[1] if len(r) > 1 else "") for r in rows("1 Constructs") if r[0]}
-    measures = {r[0]: {"construct": r[1] if len(r) > 1 else "", "reference": r[2] if len(r) > 2 else "",
-                       "options": r[3] if len(r) > 3 else ""} for r in rows("2 Measures") if r[0]}
+    measures = {}
+    for r in rows("2 Measures"):
+        r = (r + [""] * 5)[:5]
+        if r[0]:
+            measures[r[0]] = {"construct": r[1], "method": METHOD_BY_LABEL.get(r[2].lower(), "") if r[2] else "",
+                              "method_text": r[2], "reference": r[3], "options": r[4]}
     columns = []
     for r in rows("3 Columns"):
         r = (r + [""] * 8)[:8]
@@ -182,6 +236,10 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
             problems.append(f"Measures: '{name}' measures '{m['construct']}', which isn't on the Constructs sheet.")
         if not m["reference"]:
             problems.append(f"Measures: give a reference for '{name}' (a DOI or citation, or {THIS_STUDY}).")
+        if not m["method_text"]:
+            problems.append(f"Measures: choose the kind of measure for '{name}' (survey, interview, observation, ...).")
+        elif not m["method"]:
+            problems.append(f"Measures: '{m['method_text']}' isn't on the list of kinds of measure; choose from the dropdown.")
     for name, definition in constructs.items():
         if not definition:
             problems.append(f"Constructs: give '{name}' a one-sentence definition.")
@@ -189,15 +247,19 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
         where = f"Columns: {c['column']} ({c['header']})"
         if c["kind"] not in KINDS:
             problems.append(f"{where}: 'What is this column?' must be one of {', '.join(KINDS)}.")
-        if c["kind"] == "Item":
+        if c["kind"] in MEASURED_KINDS:
+            what = {"Item": "item", "Code": "code", "Rubric criterion": "rubric criterion",
+                    "Open response": "open response"}[c["kind"]]
             if not c["measure"]:
-                problems.append(f"{where}: an item needs its measure.")
+                problems.append(f"{where}: a {what} needs its measure.")
             elif c["measure"] not in measures:
                 problems.append(f"{where}: measure '{c['measure']}' isn't on the Measures sheet.")
-            if not c["wording"]:
-                problems.append(f"{where}: give the item's wording.")
-            if not (c["options"] or (measures.get(c["measure"]) or {}).get("options")):
-                problems.append(f"{where}: give its response options (here, or for its measure).")
+            if not c["wording"] and c["kind"] != "Open response":
+                problems.append(f"{where}: give the {what}'s " + {"item": "wording", "code": "definition"}.get(
+                    what, "description") + ".")
+            if c["kind"] in ("Item", "Rubric criterion") and not (
+                    c["options"] or (measures.get(c["measure"]) or {}).get("options")):
+                problems.append(f"{where}: give its response options or levels (here, or for its measure).")
         if c["kind"] == "Derived score" and not c["calculation"]:
             problems.append(f"{where}: say how the derived score is calculated.")
         for text in (c["options"],):
@@ -228,7 +290,9 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
     doi_to_library = library_dois(lib) if lib is not None else {}
     scales: dict[str, list[tuple[int, str]]] = {}
     study = {"construct_definitions": dict(constructs), "instrument_dois": {}, "shared_instruments": {},
-             "item_numbers": {}, "custom_scales": scales, "measure_references": {}}
+             "item_numbers": {}, "custom_scales": scales, "measure_references": {},
+             "data_collection_methods": list(dict.fromkeys(m["method"] for m in measures.values() if m.get("method"))),
+             "measure_methods": {m["construct"] or name: m["method"] for name, m in measures.items() if m.get("method")}}
 
     def scale_for(text: str) -> str:
         points = parse_options(text)
@@ -255,14 +319,21 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
             kind = c["kind"]
             if kind == "Leave out":
                 r["include"] = False
-            elif kind == "Item":
+            elif kind in MEASURED_KINDS:
                 m = measures.get(c["measure"]) or {}
                 r["construct"] = m.get("construct") or c["measure"]
-                r["item_text"] = c["wording"] or r.get("item_text", "")
+                r["measure_kind"] = kind
+                r["item_text"] = (f"Code: {c['wording']}" if kind == "Code" and c["wording"] else
+                                  f"Rubric criterion: {c['wording']}" if kind == "Rubric criterion" and c["wording"]
+                                  else c["wording"] or r.get("item_text", ""))
                 r["item_text_from_group"] = False
-                sid = scale_for(c["options"] or m.get("options", ""))
+                options = c["options"] or m.get("options", "") or ("0 = Absent; 1 = Present" if kind == "Code" else "")
+                sid = scale_for(options) if kind != "Open response" else ""
                 if sid:
                     r["scale"] = sid
+                if kind == "Open response":
+                    r["kind"], r["scale"], r["sensitivity"] = "text", "", "quasi_identifier"
+                    r["notes"] = "Free text. Review before sharing: free text can identify people."
                 ref = m.get("reference", "")
                 r["source"] = "" if ref.upper() == THIS_STUDY else (c["measure"] if is_doi(ref) else ref)
                 if str(c["number"]).strip().isdigit():

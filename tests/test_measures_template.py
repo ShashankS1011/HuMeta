@@ -25,7 +25,7 @@ def test_template_is_prefilled_from_the_data(lib):
     from openpyxl import load_workbook
     rows = P.suggest(table(), PAPER, lib)
     wb = load_workbook(io.BytesIO(MT.make_template(rows)))
-    assert wb.sheetnames == ["Start here", "1 Constructs", "2 Measures", "3 Columns"]
+    assert wb.sheetnames == ["Start here", "1 Constructs", "2 Measures", "3 Columns", "Lists"]
     cols = [[c.value for c in r] for r in wb["3 Columns"].iter_rows(min_row=2)]
     assert [c[1] for c in cols] == list(table().columns)
     kinds = {c[1]: c[2] for c in cols}
