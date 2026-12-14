@@ -870,12 +870,13 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
             for c in rec["study"]["constructs"]:
                 if (c.get("label") or "") == label:
                     c.update({"instrument_id": iid, "version_id": None, "dimension_id": None})
+    related = rec["resource"]["related"]
     for label, pub in (study.get("instrument_dois") or {}).items():  # published instruments not in the Library
         doi = plan_model.normalize_doi(pub.get("doi") or "")
-        if doi and not (study.get("shared_instruments") or {}).get(label):
-            for c in rec["study"]["constructs"]:
-                if (c.get("label") or "") == label:
-                    c.update({"instrument_doi": doi, "instrument_name": (pub.get("name") or "").strip() or None})
+        if doi and not (study.get("shared_instruments") or {}).get(label) and \
+                not any(r["identifier"].lower() == doi.lower() and r["relation"] == plan_model.INSTRUMENT_RELATION
+                        for r in related):
+            related.append({"identifier": doi, "identifier_type": "DOI", "relation": plan_model.INSTRUMENT_RELATION})
 
     book = plan_model.build_codebook(lib, pl)
     wanted = {r["name"]: r for r in included(rows)}
@@ -929,13 +930,20 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
                                   + [[r["column"], r["original"], r["name"]] for r in included(rows)])
     by = {v.name: v for v in book.variables}
     dictionary = [["column", "original_header", "humeta_variable", "metadata_code", "label", "construct", "type", "values",
-                   "item_wording", "sensitivity", "notes"]]
+                   "item_wording", "sensitivity", "instrument", "instrument_doi", "notes"]]
+    linked_ids = study.get("shared_instruments") or {}
+    linked_dois = study.get("instrument_dois") or {}
     for r in included(rows):
         v = by.get(r["name"])
         if v is None:
             continue
+        iid, pub = linked_ids.get(r["construct"]), linked_dois.get(r["construct"]) or {}
+        inst_name = lib.instruments[iid].get("name", iid) if iid in lib.instruments else (pub.get("name") or "")
+        inst_doi = ((lib.instruments[iid].get("original_citation") or {}).get("doi", "") if iid in lib.instruments
+                    else plan_model.normalize_doi(pub.get("doi") or ""))
         dictionary.append([r["column"], r["original"], v.name, v.metadata_code or "", v.label, r["construct"], v.data_type,
-                           "; ".join(f"{c} = {lab}" for c, lab in v.values), v.question or "", v.sensitivity, v.notes or ""])
+                           "; ".join(f"{c} = {lab}" for c, lab in v.values), v.question or "", v.sensitivity,
+                           inst_name, inst_doi, v.notes or ""])
     files["data-dictionary.csv"] = _csv(dictionary)
     files["README.md"] = readme(rec, rows, study, profile.validate(rec)).encode()
     files["START-HERE.md"] = start_here(rec).encode()

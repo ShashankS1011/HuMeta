@@ -75,6 +75,8 @@ def read_metadata_csv(text: str) -> list[dict]:
                         "construct": _clip(r.get("construct")), "construct_ids": [], "instrument_id": "",
                         "type": _clip(r.get("type")), "values": _clip(r.get("values")),
                         "item_wording": _clip(r.get("item_wording") or r.get("question_text")),
+                        "instrument_name": _clip(r.get("instrument")),
+                        "instrument_doi": _clip(r.get("instrument_doi")).lower(),
                         "sensitivity": _clip(r.get("sensitivity")), "standard": ""})
     elif {"name", "construct_ids"} <= fields:  # HuMeta codebook
         for r in reader:
@@ -128,7 +130,7 @@ def build_catalog(index: dict, lib: Library) -> dict:
             iid = r.get("instrument_id") or link.get("instrument_id") or ""
             if iid and iid not in lib.instruments:
                 iid = ""
-            idoi = "" if iid else (link.get("instrument_doi") or "").lower()
+            idoi = "" if iid else (r.get("instrument_doi") or link.get("instrument_doi") or "").lower()
             if idoi and idoi in doi_to_library:  # added to the Library since: link to it
                 iid, idoi = doi_to_library[idoi], ""
             construct = r.get("construct") or (lib.constructs[cid]["label"] if cid else "") or next(
@@ -141,7 +143,8 @@ def build_catalog(index: dict, lib: Library) -> dict:
             variables.append({
                 "dataset": ds["id"], "column": r["column"], "variable": r["variable"], "label": r["label"],
                 "metadata_code": r.get("metadata_code", ""),
-                "instrument_doi": idoi, "instrument_name": link.get("instrument_name", "") if idoi else "",
+                "instrument_doi": idoi,
+                "instrument_name": (r.get("instrument_name") or link.get("instrument_name", "")) if idoi else "",
                 "construct": construct if construct != "Standard variable" else "", "construct_id": cid,
                 "instrument_id": iid, "standard": standard, "type": r.get("type", ""), "values": r.get("values", ""),
                 "item_wording": wording, "sensitivity": r.get("sensitivity", ""),

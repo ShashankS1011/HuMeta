@@ -743,10 +743,11 @@ def profile_constructs(plan: dict) -> list[dict]:
         if entry and m.get("kind") == "instrument" and not entry["instrument_id"]:
             entry.update({"instrument_id": m.get("instrument_id"), "version_id": m.get("version_id"),
                           "dimension_id": m.get("dimension_id")})
-        elif entry and m.get("kind") == "published" and m.get("doi") and not entry.get("instrument_doi"):
-            # a published instrument not in the Library: linked to other studies by its DOI
-            entry.update({"instrument_doi": m["doi"], "instrument_name": (m.get("label") or "").strip() or None})
     return list(out.values())
+
+
+#: DataCite relation from a study or dataset to an instrument that collected its data
+INSTRUMENT_RELATION = "IsCollectedBy"
 
 
 def published_dois(plan: dict) -> list[dict]:
@@ -761,16 +762,18 @@ def published_dois(plan: dict) -> list[dict]:
 def merge_related_dois(existing: list[dict] | None, plan: dict) -> tuple[list[dict], int]:
     """Add the DOIs of the plan's published instruments to a study profile's related works (``resource.related``).
 
-    Each is added as a DOI the study References, as the original publications of library instruments are in
-    the DataCite export. DOIs already listed are left as they are. Returns the merged list and how many were added.
+    Each is added with the DataCite relation IsCollectedBy (the data were collected by that instrument), which is
+    how HuMeta links studies that used the same published instrument when it isn't in the Library (keyword
+    ``humeta:instrument-doi:<doi>``). Entries already listed are left as they are. Returns the merged list and how
+    many were added.
     """
     merged = [dict(r) for r in existing or []]
-    listed = {(r.get("identifier") or "").lower() for r in merged if r.get("identifier_type") == "DOI"}
+    listed = {((r.get("identifier") or "").lower(), r.get("relation")) for r in merged if r.get("identifier_type") == "DOI"}
     added = 0
     for p in published_dois(plan):
-        if p["doi"].lower() not in listed:
-            merged.append({"identifier": p["doi"], "identifier_type": "DOI", "relation": "References"})
-            listed.add(p["doi"].lower())
+        if (p["doi"].lower(), INSTRUMENT_RELATION) not in listed:
+            merged.append({"identifier": p["doi"], "identifier_type": "DOI", "relation": INSTRUMENT_RELATION})
+            listed.add((p["doi"].lower(), INSTRUMENT_RELATION))
             added += 1
     return merged, added
 
@@ -796,8 +799,6 @@ def merge_profile_constructs(existing: list[dict], plan: dict) -> tuple[list[dic
                 current[k] = entry[k]
         if not current.get("instrument_id") and entry.get("instrument_id"):
             current.update({k: entry[k] for k in ("instrument_id", "version_id", "dimension_id")})
-        if not current.get("instrument_doi") and entry.get("instrument_doi"):
-            current.update({k: entry.get(k) for k in ("instrument_doi", "instrument_name")})
     return merged, added
 
 

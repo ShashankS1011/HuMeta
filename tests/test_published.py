@@ -373,7 +373,7 @@ def test_published_instruments_not_in_the_library_link_studies_by_doi(lib):
     """Two studies used the Nature Relatedness Scale, which isn't in the Library: its DOI links them."""
     from oem import datasets
     records = []
-    for header in ("NR_13.AffectEnvir", "NR_99.Other"):
+    for header in ("NR_13.AffectEnvir", "NR_99.Other"):  # different headers, same instrument
         df = table().rename(columns={"NR_3.Wildlife": header})
         rows = P.suggest(df, PAPER, lib)
         for r in rows:
@@ -385,7 +385,11 @@ def test_published_instruments_not_in_the_library_link_studies_by_doi(lib):
         files = P.build_package(rows, s, lib)
         records.append(json.loads(files["humeta.json"]))
         assert "humeta:instrument-doi:10.1177/0013916508318748" in files["START-HERE.md"].decode()
-    nr = next(c for c in records[0]["study"]["constructs"] if c.get("label") == "Nature relatedness")
+    assert {"identifier": "10.1177/0013916508318748", "identifier_type": "DOI", "relation": "IsCollectedBy"} in \
+        records[0]["resource"]["related"]
+    from oem import catalog
+    rows = catalog.read_metadata_csv(files["data-dictionary.csv"].decode())
+    nr = next(r for r in rows if r["column"] == "NR_99.Other")
     assert nr["instrument_doi"] == "10.1177/0013916508318748" and nr["instrument_name"] == "Nature Relatedness Scale"
     index = {"datasets": [{"id": "other", "title": "B", "instrument_dois": ["10.1177/0013916508318748"]}]}
     match = datasets.related(index, records[0])

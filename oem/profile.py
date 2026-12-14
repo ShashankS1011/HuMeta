@@ -235,10 +235,6 @@ def json_schema(profile: Profile | None = None) -> dict:
                 "instrument_id": {"type": ["string", "null"]},
                 "version_id": {"type": ["string", "null"]},
                 "dimension_id": {"type": ["string", "null"]},
-                "instrument_doi": {"type": ["string", "null"], "pattern": "^10\\.\\d{4,9}/\\S+$",
-                                   "description": "For a published instrument not in the HuMeta Library: its DOI. "
-                                                  "Studies that give the same DOI are linked."},
-                "instrument_name": {"type": ["string", "null"]},
             },
         },
     })

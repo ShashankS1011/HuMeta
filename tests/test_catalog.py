@@ -86,8 +86,10 @@ def test_request_list(lib):
 
 def test_published_instruments_by_doi_in_the_catalog(lib):
     idx = index()
-    idx["datasets"][0]["humeta_constructs"] = [{"label": "Belonging", "instrument_doi": "10.1234/belong.2019",
-                                                "instrument_name": "Belonging Scale"}]
+    idx["datasets"][0]["humeta_constructs"] = []
+    for r in idx["datasets"][0]["variables"]:
+        if r["variable"] == "sb_fit":
+            r.update(instrument_doi="10.1234/belong.2019", instrument_name="Belonging Scale")
     cat = C.build_catalog(idx, lib)
     a = next(v for v in cat["variables"] if v["variable"] == "sb_fit")
     assert a["instrument_id"] == "" and C.instrument_key(a) == "doi:10.1234/belong.2019"
@@ -101,6 +103,7 @@ def test_doi_instrument_added_to_the_library_links_to_its_record(lib, monkeypatc
     iid = next(i for i, x in lib.instruments.items() if (x.get("original_citation") or {}).get("doi"))
     doi = lib.instruments[iid]["original_citation"]["doi"]
     idx = index()
-    idx["datasets"][0]["humeta_constructs"] = [{"label": "Belonging", "instrument_doi": doi.upper()}]
+    idx["datasets"][0]["humeta_constructs"] = []
+    next(r for r in idx["datasets"][0]["variables"] if r["variable"] == "sb_fit")["instrument_doi"] = doi.lower()
     cat = C.build_catalog(idx, lib)
     assert next(v for v in cat["variables"] if v["variable"] == "sb_fit")["instrument_id"] == iid

@@ -79,7 +79,9 @@ def study_links(record: dict | None) -> dict[str, list[str]]:
 
     return {
         "instruments": unique(c.get("instrument_id") for c in constructs),
-        "instrument_dois": unique((c.get("instrument_doi") or "").lower() for c in constructs),
+        # published instruments not in the Library: DOIs the record relates to as IsCollectedBy
+        "instrument_dois": unique((r.get("identifier") or "").lower() for r in (record.get("resource") or {}).get("related") or []
+                                  if r.get("identifier_type") == "DOI" and r.get("relation") == "IsCollectedBy"),
         "versions": unique(c.get("version_id") for c in constructs),
         "constructs": unique(c.get("construct_id") for c in constructs),
         "frameworks": unique((study.get("design") or {}).get("frameworks") or []),
