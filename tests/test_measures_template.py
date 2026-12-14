@@ -227,3 +227,27 @@ def test_two_measures_of_one_construct_keep_their_own_references(lib):
     related = {r["identifier"] for r in json.loads(files["humeta.json"])["resource"]["related"]
                if r["relation"] == "IsCollectedBy"}
     assert related == {"10.1016/j.jenvp.2004.10.001", "10.1177/0013916508318748"}
+
+
+def test_participant_id_and_theme_values(lib):
+    header = ["ResponseID", "Code_Family", "Theme_Social"]
+    rows = [[f"R{i}", str(i % 2), str(i % 2)] for i in range(1, 9)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    df = P.read_table("d.csv", buf.getvalue().encode())["data"]
+    suggested = P.suggest(df, "", lib)
+    template = {"constructs": {"Meaning": "What it means."},
+                "measures": {"Codes": {"construct": "Meaning", "reference": "THIS STUDY", "method": "diaries"}},
+                "columns": [{"header": "ResponseID", "kind": "Participant ID", "measure": "", "number": "", "wording": "",
+                             "options": "", "calculation": ""},
+                            {"header": "Code_Family", "kind": "Code", "measure": "Codes", "number": "1",
+                             "wording": "Family is mentioned.", "options": "", "calculation": ""},
+                            {"header": "Theme_Social", "kind": "Theme", "measure": "Codes", "number": "",
+                             "wording": "", "options": "0 = Absent; 1 = Present", "calculation": "Present if Family."}]}
+    applied, extra = MT.apply_template(suggested, template, lib)
+    s = study()
+    s["custom_scales"] = extra["custom_scales"]
+    files = P.build_package(applied, s, lib)
+    d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
+    assert d["ResponseID"]["humeta_variable"] == "participant_id"
+    assert d["Theme_Social"]["values"] == "0 = Absent; 1 = Present" and "Theme: Present if Family" in d["Theme_Social"]["notes"]

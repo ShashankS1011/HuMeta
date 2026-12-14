@@ -486,12 +486,12 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
             elif kind in DERIVED_KINDS:
                 m = measures.get(c["measure"]) or {}
                 r["construct"] = m.get("construct") or c["measure"] or "Derived scores"
-                r["scale"] = ""
+                r["scale"] = scale_for(c["options"]) if c["options"] else ""  # e.g. a theme: 0 = Absent; 1 = Present
                 r["measure_kind"] = kind
                 r["notes"] = f"{kind}: {c['calculation'].rstrip('.')}."
                 r["kind"] = "numeric" if kind == "Score" else r.get("kind", "numeric")
             elif kind == "Participant ID":
-                r["construct"], r["name"] = "Standard variable", "participant_id"
+                r.update(construct="Standard variable", name="participant_id", standard="participant_id", include=True)
             elif kind == "Other" and r.get("construct") not in ("Standard variable",):
                 r["construct"] = r.get("construct") or "Other measures"
         out.append(r)
