@@ -166,9 +166,30 @@ Published items are also found by their wording: if your items match a
 Library instrument's items word for word, Step 4 links the group to that
 instrument and fills in the item numbers for you.
 
+## Guided questions (Step 2)
+
+Upload your instrument with the data. A **Qualtrics survey file (.qsf)** is the
+most accurate (Qualtrics: Tools → Import/Export → Export Survey); a PDF, Word,
+or text survey, protocol, or coding scheme also works. HuMeta groups the
+instrument's questions with the data columns that hold their answers and asks,
+one group at a time:
+
+* Do these belong together? (remove columns that don't)
+* What do they measure? (construct, one-sentence definition, measure name)
+* Where did these questions come from? (your team, a published instrument with
+  its DOI or citation, or adapted from one)
+* Are these items, codes, rubric criteria, or open responses, and what are the
+  answer choices? (read from the survey)
+* Is there an overall score? How is it determined, and which column holds it?
+
+The other columns (participant ID, demographics, survey metadata) are checked
+in one table; Qualtrics metadata such as IP address and location are left out.
+A summary shows construct → measure → items, and the answers can be saved as a
+measures template to keep, share, or upload later.
+
 ## The measures template
 
-Module 7 pauses at Step 2 until you upload the **HuMeta measures template**,
+The template is the other way through Step 2 (and how saved answers come back). Module 7 pauses at Step 2 until one way is complete. The **HuMeta measures template**
 which says how your data columns relate to what you measured:
 
 > Construct → Measure → Items → Response options
