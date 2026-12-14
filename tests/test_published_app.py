@@ -47,6 +47,15 @@ def _page(root):
     def uploader(label, **kw):
         if label.startswith("Data"):
             return Upload(buf.getvalue().encode())
+        if label.startswith("Upload your filled-in measures template"):
+            if st.session_state.get("_no_template"):
+                return None
+            sys.path.insert(0, root + "/tests")
+            from m7_helpers import fill_template
+            from oem import measures_template as MT
+            filled = Upload(fill_template(MT.make_template(st.session_state["m7_suggested"])))
+            filled.name = "template.xlsx"
+            return filled
         if label.startswith("Survey"):
             return [survey]
         return None
@@ -124,3 +133,14 @@ def test_move_a_column_to_another_group():
     assert at.session_state["m7_moves"] == {"Plants": "Plants drawn"}
     constructs = [str(x) for df in at.dataframe for x in df.value.get("construct", [])]
     assert "Plants drawn" in constructs, constructs
+
+
+
+def test_pauses_until_the_measures_template_is_uploaded():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["_no_template"] = True
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("Fill in the measures template to continue" in i.value for i in at.info)
+    assert not any(h.value.startswith("Step 3") for h in at.header)
+    assert any(b.label.startswith("⬇️ Download your measures template") for b in at.get("download_button"))

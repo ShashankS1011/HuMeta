@@ -884,6 +884,10 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
     p = p or profile.load()
     lib = copy.deepcopy(lib or Library.load())
     _scales_for(rows, study.get("scale_anchors", {}), lib)
+    for sid, points in (study.get("custom_scales") or {}).items():  # response options from the measures template
+        if sid not in lib.scales:
+            lib.scales[sid] = Scale(sid, "; ".join(f"{c} = {lab}" for c, lab in points)[:120], "ordinal" if len(points) > 2
+                                    else "nominal", tuple((int(c), lab) for c, lab in points), ())
     rec = study_record(study, rows, p)
     pl = variable_plan(rows, study, lib)
     plan_issues = plan_model.problems(lib, pl)

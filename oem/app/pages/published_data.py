@@ -21,6 +21,7 @@ import streamlit as st
 from oem import credit, notify
 from oem import profile as profile_model
 from oem import contribute as CI
+from oem import measures_template as MT
 from oem import published as PD
 from oem import recommend as R
 from oem.app.common import (notify_token, open_review_pull_request, public_submission_warning, render_credit_fields,
@@ -83,38 +84,54 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.caption("Other sheets (" + ", ".join(s for s in sheets if s != sheet) + "): describe them in the README, or "
                    "come back and choose them here.")
 
-    st.header("Step 2 · How the data were collected, and the paper")
-    st.markdown("**The survey, interview protocol, or other instrument** is what participants saw or were asked. It "
-                "is the best source for the exact wording of each question and its answer options, and it tells "
-                "HuMeta which columns answer the same question (for example, columns E to S might all be options for "
-                "*\"Why do you do these activities?\"*). A PDF or Word export from Qualtrics or Google Forms is fine.")
-    instruments = st.file_uploader("Survey, interview protocol, or coding scheme (PDF, Word, or text; strongly "
-                                   "recommended; you can add several)", type=PD.DOCUMENT_TYPES,
-                                   accept_multiple_files=True, key=K + "instrument")
+    st.header("Step 2 · Describe your measures")
+    st.markdown(
+        "HuMeta needs to know how your columns relate to what you measured:\n\n"
+        "> **Construct** → measured by a **Measure** (with its **Reference**: a DOI or citation, or *THIS STUDY* for "
+        "questions you wrote) → made of **Items** → each with **Response options**. A **Derived score** is calculated "
+        "from items, with a definition of how.\n\n"
+        "You lay this out in the **HuMeta measures template**, an Excel file with three sheets (Constructs, Measures, "
+        "Columns). HuMeta fills it in from your data's column names first, so you correct rather than type.")
+    with st.expander("Optional: upload your survey or paper first, so HuMeta can fill in more of the template",
+                     expanded=False):
+        instruments = st.file_uploader("Survey, interview protocol, or coding scheme (PDF, Word, or text)",
+                                       type=PD.DOCUMENT_TYPES, accept_multiple_files=True, key=K + "instrument")
+        paper = st.file_uploader("Paper or report (PDF)", type=["pdf"], key=K + "paper")
+        pasted = st.text_area("Or paste questions and answer options here", key=K + "pasted", height=80)
     instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or [])
-    st.caption("Not published yet? For the paper, use a draft, thesis chapter, or report, or skip it.")
-    paper = st.file_uploader("Paper or report (PDF, recommended)", type=["pdf"], key=K + "paper")
     paper_only = PD.paper_text(paper.getvalue()) if paper else ""
-    pasted = st.text_area("Scanned files, or nothing to upload? Paste the questions and answer options here instead "
-                          "(optional).", key=K + "pasted", height=100)
     text = "\n".join(t for t in (instrument_text, paper_only, pasted) if t).strip()
     facts = PD.paper_facts("\n".join(t for t in (paper_only, pasted) if t))
-    if paper and not paper_only.strip():
-        st.warning("HuMeta couldn't read text from the paper's PDF (it may be scanned). Paste the wording above.")
-    if instruments and not instrument_text.strip():
-        st.warning("HuMeta couldn't read text from the instrument (it may be scanned). Paste the questions above.")
-    if text:
-        found = len(PD.candidate_items(text))
-        st.caption(f"Found {found} sentence(s) that read like survey items and {len(facts['dois'])} DOI(s) in the paper.")
-    if not instruments:
-        st.info("No instrument uploaded: HuMeta will group columns by their names only, and you'll type question "
-                "wording in Step 4.")
+    if (paper and not paper_only.strip()) or (instruments and not instrument_text.strip()):
+        st.warning("HuMeta couldn't read text from a file you uploaded (it may be scanned). Paste the wording instead.")
 
     lib = library()
     sig = hashlib.sha1(data + sheet.encode() + text.encode()).hexdigest()
     if st.session_state.get(K + "sig") != sig:
         st.session_state[K + "sig"] = sig
-        st.session_state[K + "rows"] = PD.suggest(df, text, lib)
+        st.session_state[K + "suggested"] = PD.suggest(df, text, lib)
+    st.download_button("⬇️ Download your measures template (.xlsx)", MT.make_template(st.session_state[K + "suggested"]),
+                       file_name="HuMeta-measures-template.xlsx", key=K + "template_dl",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    filled = st.file_uploader("Upload your filled-in measures template (.xlsx)", type=["xlsx"], key=K + "template")
+    if not filled:
+        st.info("⏸️ **Fill in the measures template to continue.** Download it above, complete the three sheets "
+                "(the *Start here* sheet explains each), and upload it here. Module 7 continues once it is uploaded.")
+        return
+    template, problems = MT.read_template(filled.getvalue())
+    if problems:
+        st.error("Please fix these in the template and upload it again:\n\n" + "\n".join(f"* {x}" for x in problems[:25])
+                 + (f"\n* ... and {len(problems) - 25} more" if len(problems) > 25 else ""))
+        return
+    tsig = hashlib.sha1(filled.getvalue() + sig.encode()).hexdigest()
+    if st.session_state.get(K + "tsig") != tsig:
+        st.session_state[K + "tsig"] = tsig
+        rows, extra = MT.apply_template(st.session_state[K + "suggested"], template, lib)
+        st.session_state[K + "rows"] = rows
+        _load_template_answers(extra, lib)
+    n = len(template["columns"])
+    st.success(f"Read the template: {len(template['constructs'])} construct(s), {len(template['measures'])} measure(s), "
+               f"{n} column(s). Check the result in Step 4.")
 
     st.header("Step 3 · About the dataset")
     study = _study_form(facts, len(people))
@@ -122,8 +139,9 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.header("Step 4 · Check the groups, then every column")
     st.subheader("4a · Groups of columns")
     st.markdown("Columns that belong together, such as the answer options to one question or the items of one scale, "
-                "form a **group** (a construct). **Give each group a clear name** and the **question** participants "
-                "were asked. Every column in the group gets them.")
+                "form a **group** (a construct). Each group has a clear **name**, a **one-sentence definition**, and "
+                "the **question** participants were asked; every column in the group gets them. They come from your "
+                "template; change them here if needed.")
     moves = st.session_state.setdefault(K + "moves", {})
     moved = PD.move_columns(st.session_state[K + "rows"], moves)
     _repeated_names(moved)
@@ -276,7 +294,8 @@ def _study_form(facts: dict, n_rows: int) -> dict:
 
 
 def _review_table(rows: list[dict], lib) -> list[dict]:
-    scales = sorted(set(lib.scales) | {f"likert{k}" for k in range(3, 8)} | {"present01", ""})
+    scales = sorted(set(lib.scales) | {f"likert{k}" for k in range(3, 8)} | {"present01", ""}
+                    | set(st.session_state.get(K + "custom_scales") or {}))
     edited = st.data_editor(
         pd.DataFrame(rows), key=K + "table", hide_index=True, use_container_width=True, num_rows="fixed",
         column_order=["include", "column", "original", "construct", "name", "label", "observed", "scale", "item_text",
@@ -301,20 +320,24 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
         if r["construct"] and r["construct"] != "Standard variable" and r["construct"] not in groups:
             groups.append(r["construct"])
     shared_ids = [None] + sorted(lib.constructs, key=lambda c: lib.constructs[c]["label"])
-    with st.expander(f"Define your {len(groups)} construct(s) and link them to the HuMeta Library", expanded=True):
-        st.caption("Give each construct a one-sentence definition, ideally from the paper. Then link it: **studies that "
+    with st.expander(f"Link your {len(groups)} construct(s) to the HuMeta Library", expanded=True):
+        st.caption("Link each construct: **studies that "
                    "link the same Library construct are connected, even when they used different instruments**, and "
                    "studies that link the same instrument are connected more closely still. HuMeta pre-selects a match "
                    "when the name fits one in the Library; check it.")
-        defs = st.session_state.setdefault(K + "defs", {})
+        # definitions are in the group table (4a), kept by the group's proposed name
+        defs = {}
+        for proposed, e in (st.session_state.get(K + "group_edits") or {}).items():
+            if e.get("definition"):
+                defs[e.get("name") or proposed] = e["definition"]
+        st.session_state[K + "defs"] = defs
         shared = st.session_state.setdefault(K + "shared", {})
         instruments = st.session_state.setdefault(K + "instruments", {})
         wording = CI.match_library_items(rows, lib)  # items whose wording is a Library instrument's item
         st.session_state[K + "wording_matches"] = wording
         for g in groups:
             sources = [r.get("source", "") for r in PD.included(rows) if r["construct"] == g]
-            st.markdown(f"**{g}**")
-            defs[g] = st.text_input("Definition", key=K + "def_" + g, placeholder="What it means in your study")
+            st.markdown(f"**{g}**" + (f"  \n*{defs[g]}*" if defs.get(g) else "  \n*(no definition yet: add one in 4a)*"))
             c1, c2 = st.columns(2)
             ckey, ikey = K + "shared_" + g, K + "instrument_" + g
             if ckey not in st.session_state:
@@ -369,6 +392,7 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
                 cols = st.columns(k)
                 anchors[s] = [cols[i].text_input(f"{s}: {i + 1} =", key=f"{K}anchor_{s}_{i}") for i in range(k)]
     study["construct_definitions"] = st.session_state.get(K + "defs", {})
+    study["custom_scales"] = st.session_state.get(K + "custom_scales", {})
     study["shared_constructs"] = {g: c for g, c in st.session_state.get(K + "shared", {}).items() if c}
     study["shared_instruments"] = {g: i for g, i in st.session_state.get(K + "instruments", {}).items() if i}
     study["instrument_dois"] = {g: d for g, d in st.session_state.get(K + "idois", {}).items() if d.get("doi")}
@@ -556,15 +580,18 @@ def _group_table(rows: list[dict]) -> dict[str, dict]:
     table = pd.DataFrame([{"Columns": g["columns"], "How many": g["count"],
                            "Examples": ", ".join(g["labels"][:3]) + (" ..." if g["count"] > 3 else ""),
                            "Group name": (edits.get(g["group"]) or {}).get("name") or g["group"],
+                           "Definition (one sentence)": (edits.get(g["group"]) or {}).get("definition", ""),
                            "Question asked": (edits.get(g["group"]) or {}).get("question", g["question"])}
                           for g in groups])
     shape = hashlib.sha1("|".join(f"{g['group']}:{g['columns']}" for g in groups).encode()).hexdigest()[:10]
     edited = st.data_editor(table, key=f"{K}groups_{shape}", hide_index=True, use_container_width=True,
                             num_rows="fixed", disabled=["Columns", "How many", "Examples"],
                             column_config={"Group name": st.column_config.TextColumn(width="medium"),
+                                           "Definition (one sentence)": st.column_config.TextColumn(width="large"),
                                            "Question asked": st.column_config.TextColumn(width="large")})
-    for g, n, q in zip(groups, edited["Group name"], edited["Question asked"]):
-        edits[g["group"]] = {"name": str(n or "").strip(), "question": str(q or "").strip()}
+    for g, n, d, q in zip(groups, edited["Group name"], edited["Definition (one sentence)"], edited["Question asked"]):
+        edits[g["group"]] = {"name": str(n or "").strip(), "question": str(q or "").strip(),
+                             "definition": str(d or "").strip()}
     if any(str(n).startswith("Checklist or codes") for n in edited["Group name"]):
         st.caption("✏️ Groups still called *Checklist or codes* need a name: say what they are, for example "
                    "*Outdoor motivations* or *Campus features drawn*.")
@@ -613,3 +640,18 @@ def _repeated_names(rows: list[dict]) -> None:
                                 else "") for r in repeated[:12])
                 + "\n\nNaming a group below (4a) also renames its Other column, e.g. *Outdoor motivations* → "
                 "`other_outdoor_motivations`. Your file isn't changed.")
+
+
+def _load_template_answers(extra: dict, lib) -> None:
+    """Put the template's answers where Steps 3 and 4 look for them (they stay editable there)."""
+    ss = st.session_state
+    edits = ss.setdefault(K + "group_edits", {})
+    for g, definition in extra["construct_definitions"].items():
+        edits.setdefault(g, {"name": g, "question": ""})["definition"] = definition
+    for g, iid in extra["shared_instruments"].items():
+        ss[K + "instrument_" + g] = iid
+    for g, pub in extra["instrument_dois"].items():
+        ss[f"{K}idoi_{g}"], ss[f"{K}iname_{g}"] = pub["doi"], pub["name"]
+    ss.setdefault(K + "items", {}).update(extra["item_numbers"])
+    ss[K + "custom_scales"] = extra["custom_scales"]
+    ss[K + "references"] = extra["measure_references"]
