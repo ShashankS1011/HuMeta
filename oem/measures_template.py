@@ -148,8 +148,6 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
         construct = dm.get("construct") or g
         definition = (doc.get("constructs") or {}).get(construct) or (groups.get(g) or {}).get("definition", "")
         method = METHOD_BY_LABEL.get((dm.get("method") or "").lower()) or _method_guess(dm.get("method") or (g if dm else ""))
-        if not method and members and members[0].get("kind") == "binary" and not members[0].get("group_question"):
-            method = "visual_methods"
         reference = dm.get("reference") or next((r.get("source") for r in members if r.get("source")), "")
         if g in placeholder:  # HuMeta's guess: the researcher names the measure and its construct
             construct = ""
