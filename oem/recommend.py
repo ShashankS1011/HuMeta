@@ -35,6 +35,7 @@ FOLDERS = {
     "correction": "suggestions/corrections/",
     "analysis": "suggestions/analyses/",
     "additions": "suggestions/additions/",
+    "instrument_contribution": "suggestions/contributed-instruments/",
 }
 FRAMEWORK_KINDS = {
     "theory": "Theory (with constructs and expected relationships)",
@@ -294,6 +295,8 @@ def title_for(rec: dict) -> str:
         return f"Correction to {rec['target_kind']} {rec['target_id']}"
     if rec["recommendation"] == "additions":
         return f"Library additions from: {rec['name']}"[:120]
+    if rec["recommendation"] == "instrument_contribution":
+        return f"Instrument contributed: {rec['name']}"[:120]
     return f"{rec['recommendation'].capitalize()}: {rec['name']}"[:120]
 
 
@@ -332,6 +335,25 @@ def pr_description(rec: dict) -> str:
                  f"**Citation:** {rec['citation']}" + (f" https://doi.org/{rec['doi']}" if rec["doi"] else "")]
         checklist = ["Method and citation checked", "Implemented with an established open-source package (pingouin in "
                      "the app, psych or lavaan in the R script), with tests", "Results checked against a published example"]
+    elif rec["recommendation"] == "instrument_contribution":
+        d = rec["draft_instrument"]
+        pubs = rec.get("published_instruments") or []
+        lines = [f"**Instrument contributed from a study:** {rec['name']} ({rec['data_collection_method']})",
+                 f"Team-written items: {len((rec.get('draft_items') or {}).get('items') or [])}, licensed {rec['license']} "
+                 "by the contributor." if rec.get("draft_items") else "No team-written items.",
+                 ("**Sections from published instruments** (linked, not copied)\n\n| Section | Instrument | In Library | Items |"
+                  "\n|---|---|---|---|\n" + "\n".join(
+                      f"| {x['section']} | {x['instrument_name'] or '?'} | {'`' + x['instrument_id'] + '`' if x['instrument_id'] else 'no: add it'} "
+                      f"| {', '.join(str(n) for n in x['item_numbers']) or x['columns']} |" for x in pubs)) if pubs else "",
+                 "Draft record: `draft_instrument` (save as `instruments/" + d["id"] + ".json`) and `draft_items` "
+                 "(save as `items/" + d["id"] + "/" + d["versions"][0]["version_id"] + ".json`) in the file.",
+                 "**Needs check:**\n" + "\n".join(f"- {n}" for n in d["review"]["needs_check"])]
+        checklist = ["Wording is the team's own, or the license allows it; no third-party items copied",
+                     "No personal information in the items",
+                     "Published sections linked to Library instruments (or those instruments added first)",
+                     "Governance committee decided the constructs",
+                     "Instrument file deposited in the HuMeta Instrument Library collection; commons_records added",
+                     "validate_library.py passes"]
     elif rec["recommendation"] == "additions":
         doi = rec.get("dataset_doi")
         lines = [f"**Library additions from an existing dataset:** {rec['name']}"

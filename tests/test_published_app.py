@@ -71,3 +71,15 @@ def test_linking_an_instrument_gives_its_item_names():
     names = [str(x) for df in at.dataframe for x in df.value.get("humeta_variable", [])]
     assert "sbm_q01" in names and "sbm_q02" in names, names
     assert any(b.label.startswith("⬇️ Data with HuMeta column names") for b in at.get("download_button"))
+
+
+def test_contribute_the_instrument():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_title"] = "Example data"
+    at.session_state["m7_authors"] = "Libarkin, Julie C."
+    at.session_state["m7_contribute"] = True
+    at.session_state["m7_ci_name"] = "Campus Outdoors Survey"
+    at.session_state["m7_ci_desc"] = "What students draw and why they go outdoors."
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("team-written item(s) under CC BY 4.0" in c.value for c in at.caption)

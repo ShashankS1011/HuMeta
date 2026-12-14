@@ -20,6 +20,7 @@ import streamlit as st
 
 from oem import credit, notify
 from oem import profile as profile_model
+from oem import contribute as CI
 from oem import published as PD
 from oem import recommend as R
 from oem.app.common import (notify_token, open_review_pull_request, public_submission_warning, render_credit_fields,
@@ -166,8 +167,11 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.markdown("\n".join(f"{n}. **{title}.** {body}" for n, (title, body)
                                in enumerate(PD.next_steps(json.loads(files["humeta.json"])), 1)))
 
-    st.header("Step 6 · Add what's new to the HuMeta Library (optional)")
+    st.header("Step 6 · Add to the HuMeta Library (optional)")
+    st.subheader("6a · What's new: constructs, instruments, scales")
     _suggest_additions(rows, study, lib, publish_disabled, publish_hint)
+    st.subheader("6b · Your survey, protocol, or coding scheme")
+    _contribute_instrument(rows, study, lib, publish_disabled, publish_hint)
 
 
 def _what_you_need() -> None:
@@ -277,6 +281,8 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
         defs = st.session_state.setdefault(K + "defs", {})
         shared = st.session_state.setdefault(K + "shared", {})
         instruments = st.session_state.setdefault(K + "instruments", {})
+        wording = CI.match_library_items(rows, lib)  # items whose wording is a Library instrument's item
+        st.session_state[K + "wording_matches"] = wording
         for g in groups:
             sources = [r.get("source", "") for r in PD.included(rows) if r["construct"] == g]
             st.markdown(f"**{g}**")
@@ -290,7 +296,11 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
             choices = PD.instrument_choices(shared[g], lib)
             measuring = {i["id"] for i in lib.instruments_for_constructs([shared[g]])} if shared[g] else set()
             if ikey not in st.session_state or st.session_state[ikey] not in [None] + choices:
-                st.session_state[ikey] = PD.match_instrument(sources, lib)
+                st.session_state[ikey] = PD.match_instrument(sources, lib) or CI.instrument_for_group(
+                    [r for r in PD.included(rows) if r["construct"] == g], wording)
+            if st.session_state[ikey] and CI.instrument_for_group(
+                    [r for r in PD.included(rows) if r["construct"] == g], wording) == st.session_state[ikey]:
+                c2.caption("🔗 Found by matching your items' wording to this instrument's items.")
             instruments[g] = c2.selectbox(
                 "Measured with a Library instrument?", [None] + choices, key=ikey,
                 format_func=lambda i: "No, or not in the Library" if i is None else (
@@ -359,7 +369,8 @@ def _item_numbers(group: str, iid: str, members: list[dict], lib) -> None:
     """Which item of the instrument each column is: gives each the instrument's standard name and code."""
     numbers = st.session_state.setdefault(K + "items", {})
     table = pd.DataFrame([{"Original header": r["original"], "Wording": r.get("item_text", ""),
-                           "Item number": numbers.get(r["original"], PD.guess_item_number(r["original"])),
+                           "Item number": numbers.get(r["original"], _matched_number(r["original"], iid)
+                                                      or PD.guess_item_number(r["original"])),
                            } for r in members])
     st.caption(f"**Which item of {lib.instruments[iid].get('name', iid)} is each column?** HuMeta guessed from the "
                "headers; correct any that are wrong, and clear the number for a column that isn't one of its items. "
@@ -399,3 +410,90 @@ def _same_items(rows: list[dict], study: dict, lib) -> None:
     for original in [o for o in chosen if o not in matches]:
         chosen.pop(original)
     study["same_as"] = dict(chosen)
+
+
+def _matched_number(original: str, iid: str) -> int | None:
+    hit = (st.session_state.get(K + "wording_matches") or {}).get(original)
+    return hit[1] if hit and hit[0] == iid else None
+
+
+def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> None:
+    """Add the instrument the study used to the Library: the team's own sections with their wording (CC BY 4.0),
+    and links to the published instruments it includes."""
+    p = _profile()
+    st.markdown("Share the instrument you used, so others can find it, reuse it, and cite it, and so studies that use "
+                "it get the same metadata. **Sections your team wrote** are added with their wording, under "
+                f"[{CI.LICENSE}]({CI.LICENSE_URL}). **Sections from published instruments** are recorded as links to "
+                "those instruments, never copied, which is how studies that used the same published instrument are "
+                "linked. Maintainers review every contribution.")
+    if not st.toggle("Add my instrument to the HuMeta Library", key=K + "contribute"):
+        return
+    c1, c2 = st.columns([3, 1])
+    name = c1.text_input("Instrument name *", key=K + "ci_name", placeholder="e.g. Campus Outdoors Survey")
+    acronym = c2.text_input("Acronym", key=K + "ci_acronym")
+    methods = [t["id"] for t in p.vocab("data_collection_method")]
+    method = st.selectbox("What kind of instrument? (the same list as Module 1)", methods, key=K + "ci_method",
+                          format_func=lambda t: p.label("data_collection_method", t))
+    description = st.text_area("What it asks about, in a sentence or two *", key=K + "ci_desc", height=70)
+    secs = CI.sections(rows, study)
+    if not secs:
+        st.caption("No groups to contribute: name the groups in Step 4 first.")
+        return
+    st.markdown("**Who wrote each section?** HuMeta marked sections linked to published instruments.")
+    ownership = {}
+    names = {i: lib.instruments[i].get("name", i) for i in lib.instruments}
+    for sec in secs:
+        with st.container(border=True):
+            st.markdown(f"**{sec['group']}** · {len(sec['columns'])} column(s)"
+                        + (f"  \n*{sec['question']}*" if sec["question"] else ""))
+            keys = list(CI.OWNERSHIP)
+            owner = st.radio("Who wrote it?", keys, index=keys.index(CI.default_ownership(sec)), horizontal=True,
+                             key=f"{K}ci_owner_{sec['group']}", format_func=CI.OWNERSHIP.get, label_visibility="collapsed")
+            entry = {"owner": owner}
+            if owner in ("published", "adapted"):
+                c1, c2, c3 = st.columns([2, 2, 1])
+                linked = sec.get("linked_instrument")
+                options = [None] + sorted(names, key=lambda i: names[i].lower())
+                entry["instrument_id"] = c1.selectbox(
+                    "Which instrument (in the Library)?", options, index=options.index(linked) if linked in options else 0,
+                    key=f"{K}ci_inst_{sec['group']}", format_func=lambda i: "Not in the Library" if i is None else names[i])
+                if not entry["instrument_id"]:
+                    entry["instrument_name"] = c2.text_input("Its name", key=f"{K}ci_iname_{sec['group']}",
+                                                             value=next((c["source"] for c in sec["columns"] if c["source"]), ""))
+                    entry["doi"] = c3.text_input("DOI", key=f"{K}ci_idoi_{sec['group']}")
+            ownership[sec["group"]] = entry
+    rec = CI.contribution(rows, study, {"name": name, "acronym": acronym, "method": method,
+                                        "description": description}, ownership, lib)
+    own = len((rec["draft_items"] or {}).get("items") or [])
+    st.caption(f"Would add {own} team-written item(s) under {CI.LICENSE}, and link {len(rec['published_instruments'])} "
+               "section(s) from published instruments.")
+    with st.expander("What would be sent"):
+        st.json({k: rec[k] for k in ("name", "data_collection_method", "license", "published_instruments")}
+                | {"items": [i.get("stem") for i in (rec["draft_items"] or {}).get("items", [])]})
+    for issue in CI.contribution_problems(rec):
+        st.warning(issue)
+    public_submission_warning()
+    with st.form(K + "ci_form"):
+        given = render_credit_fields(K + "ci")
+        email = render_notify_field(K + "ci")
+        ok = st.checkbox(f"My team wrote the sections marked as ours, and I license their wording {CI.LICENSE}. The "
+                         "rest is linked, not copied. Nothing here identifies a participant.")
+        sent = st.form_submit_button("Send the instrument to the HuMeta Library for review", disabled=publish_disabled,
+                                     help=publish_hint)
+    if sent:
+        rec["credit"] = given
+        issues = (CI.contribution_problems(rec) + ([] if description.strip() else ["Describe the instrument."])
+                  + credit.credit_problems(given) + notify.email_problems(email) + ([] if ok else ["Tick the confirmation box."]))
+        for issue in issues:
+            st.error(issue)
+        if not issues:
+            path, content = R.file_for(rec)
+            with st.spinner("Opening a pull request for review..."):
+                message = open_review_pull_request(suggestion_type="Instrument contribution",
+                                                   title_summary=R.title_for(rec), files={path: content},
+                                                   description=R.pr_description(rec) + notify.marker(notify_token(email)))
+            (st.error if "❌" in message else st.success)(message)
+            if "❌" not in message:
+                st.info(f"Next: deposit the instrument file itself in the [HuMeta Instrument Library collection]"
+                        f"({CI.INSTRUMENT_COLLECTION_URL}) on Knowledge Commons, with the license {CI.LICENSE}. That "
+                        "gives it a DOI to cite; maintainers add the link to its Library page.")
