@@ -766,7 +766,7 @@ def _card(card: dict, a: dict, candidates: list[str]) -> None:
     key = f"{K}g_{card['id']}_"
     if card.get("stem"):
         st.markdown(f"*{card['stem']}*")
-    st.markdown("\n".join(f"- `{c['letter']}` **{c['header']}**" + (f": {c['text']}" if c["text"] and c["text"] != c["stem"]
+    st.markdown("\n".join(f"- `{c['letter']}` **{c['header']}**" + (f": {c['text']}" if c["text"] and c["text"] != card["stem"]
                                                                      else "") for c in card["columns"][:15])
                 + (f"\n- … and {len(card['columns']) - 15} more" if len(card["columns"]) > 15 else ""))
     headers = [c["header"] for c in card["columns"]]
