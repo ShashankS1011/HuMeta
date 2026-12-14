@@ -405,3 +405,21 @@ def test_renaming_a_group_renames_its_other_in_the_table(lib):
     group = next(r["construct"] for r in rows if r["original"] == "Other")
     other = next(r for r in P.apply_groups(rows, {group: {"name": "Outdoor motivations"}}) if r["original"] == "Other")
     assert other["name"] == "other_outdoor_motivations" and other["label"] == "Other: outdoor motivations"
+
+
+def test_moving_columns_between_groups(lib):
+    header = ["ID", "To relax", "To have fun", "Male", "Female", "Other", "Age"]
+    rows = [[str(i)] + ["1" if (i + j) % 2 else "" for j in range(5)] + ["20"] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    rows = P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], SURVEY.replace("Q5", "Q6"), lib)
+    by = {r["original"]: r for r in rows}
+    motivations = by["To relax"]["construct"]
+    assert by["Other"]["construct"] == "Gender"
+    moved = {r["original"]: r for r in P.move_columns(rows, {"Other": motivations, "Female": "Sex"})}
+    assert moved["Other"]["construct"] == motivations and moved["Female"]["construct"] == "Sex"
+    assert moved["Other"]["group_question"] == by["To relax"]["group_question"]
+    assert moved["Other"]["name"].startswith("other_") and moved["Other"]["name"] != "other_gender"
+    # renaming the group afterwards carries the moved column along
+    renamed = {r["original"]: r for r in P.apply_groups(list(moved.values()), {motivations: {"name": "Outdoor motivations"}})}
+    assert renamed["Other"]["construct"] == "Outdoor motivations" and renamed["Other"]["name"] == "other_outdoor_motivations"

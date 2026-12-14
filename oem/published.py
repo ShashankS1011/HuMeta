@@ -214,6 +214,28 @@ def _ranges(letters: list[str]) -> str:
     return ", ".join(parts)
 
 
+def move_columns(rows: list[dict], moves: dict[str, str]) -> list[dict]:
+    """Move columns to other groups (a copy). ``moves``: original header -> group name (an existing group's name as
+    HuMeta proposed it, so later renames carry the moved column along, or a new group's name).
+
+    A moved column takes its new group's question, and an "Other" column takes its new group's name."""
+    out = [dict(r) for r in rows]
+    for r in out:
+        target = (moves.get(r["original"]) or "").strip()
+        if not target or target == r.get("construct"):
+            continue
+        r["construct"] = target
+        question = next((x.get("group_question") for x in rows if x.get("construct") == target and x.get("group_question")), "")
+        r["group_question"] = question
+        if r.get("item_text_from_group") or not (r.get("item_text") or "").strip():
+            r["item_text"] = (f"{question} [{r['label']}]" if r.get("kind") == "binary" else question) if question else ""
+            r["item_text_from_group"] = bool(question)
+        if r.get("auto_other") and r["name"] == r["auto_other"]:
+            r["name"] = r["auto_other"] = naming.slugify(f"other_{target}", naming.MAX_LENGTH)
+            r["label"] = f"Other: {target[0].lower() + target[1:]}"
+    return out
+
+
 def apply_groups(rows: list[dict], edits: dict[str, dict]) -> list[dict]:
     """Rename groups and set their question, for every column in them (a copy). ``edits``: old name -> {name, question}.
 

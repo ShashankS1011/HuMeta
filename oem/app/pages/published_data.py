@@ -124,16 +124,19 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.markdown("Columns that belong together, such as the answer options to one question or the items of one scale, "
                 "form a **group** (a construct). **Give each group a clear name** and the **question** participants "
                 "were asked. Every column in the group gets them.")
-    _repeated_names(st.session_state[K + "rows"])
-    edits = _group_table(st.session_state[K + "rows"])
-    st.session_state[K + "rows_grouped"] = PD.apply_groups(st.session_state[K + "rows"], edits)
+    moves = st.session_state.setdefault(K + "moves", {})
+    moved = PD.move_columns(st.session_state[K + "rows"], moves)
+    _repeated_names(moved)
+    edits = _group_table(moved)
+    _move_control(moved, edits, moves)
+    st.session_state[K + "rows_grouped"] = PD.apply_groups(moved, edits)
     st.subheader("4b · Every column")
     st.markdown(
         "Each row is one column of your file with HuMeta's proposal, with its group. **Change anything that's wrong.** Untick "
         "*Include* for columns you won't share (names, emails, scratch columns).\n\n"
         "* **name**: the HuMeta variable name: lowercase, letters, numbers and underscores, at most 32 characters.\n"
-        "* **construct**: what the column measures. Columns with the same construct are grouped; rename groups to "
-        "what your paper calls them (for example *Environmental connectedness*).\n"
+        "* **group**: shown for reference. Rename groups in 4a, and move a column to another group with "
+        "*Move columns* there.\n"
         "* **scale**: the response options. `likert4` is a 4-point rating scale (you name the points below); "
         "`selected` is 0/1 for ticked or not; leave blank for numbers and text.\n"
         "* **item_text**: the item as participants saw it, found in the paper where possible. **source**: the "
@@ -278,7 +281,7 @@ def _review_table(rows: list[dict], lib) -> list[dict]:
         pd.DataFrame(rows), key=K + "table", hide_index=True, use_container_width=True, num_rows="fixed",
         column_order=["include", "column", "original", "construct", "name", "label", "observed", "scale", "item_text",
                       "source", "sensitivity", "notes"],
-        disabled=["column", "original", "observed"],
+        disabled=["column", "original", "observed", "construct"],
         column_config={
             "include": st.column_config.CheckboxColumn("Include", width="small"),
             "column": st.column_config.TextColumn("Col", width="small"),
@@ -543,25 +546,57 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
 
 
 def _group_table(rows: list[dict]) -> dict[str, dict]:
-    """One row per group: its columns, a name and the question asked. Returns old name -> {name, question}."""
+    """One row per group: its columns, a name and the question asked. Returns proposed name -> {name, question}.
+
+    Edits are kept by the group's proposed name, so they survive columns being moved between groups."""
     groups = PD.group_summary(rows)
+    edits = st.session_state.setdefault(K + "group_edits", {})
     if not groups:
         return {}
     table = pd.DataFrame([{"Columns": g["columns"], "How many": g["count"],
                            "Examples": ", ".join(g["labels"][:3]) + (" ..." if g["count"] > 3 else ""),
-                           "Group name": g["group"], "Question asked": g["question"]} for g in groups])
-    edited = st.data_editor(table, key=K + "groups", hide_index=True, use_container_width=True, num_rows="fixed",
-                            disabled=["Columns", "How many", "Examples"],
+                           "Group name": (edits.get(g["group"]) or {}).get("name") or g["group"],
+                           "Question asked": (edits.get(g["group"]) or {}).get("question", g["question"])}
+                          for g in groups])
+    shape = hashlib.sha1("|".join(f"{g['group']}:{g['columns']}" for g in groups).encode()).hexdigest()[:10]
+    edited = st.data_editor(table, key=f"{K}groups_{shape}", hide_index=True, use_container_width=True,
+                            num_rows="fixed", disabled=["Columns", "How many", "Examples"],
                             column_config={"Group name": st.column_config.TextColumn(width="medium"),
                                            "Question asked": st.column_config.TextColumn(width="large")})
-    unnamed = [g for g, n in zip(groups, edited["Group name"]) if str(n).startswith("Checklist or codes")]
-    if unnamed:
+    for g, n, q in zip(groups, edited["Group name"], edited["Question asked"]):
+        edits[g["group"]] = {"name": str(n or "").strip(), "question": str(q or "").strip()}
+    if any(str(n).startswith("Checklist or codes") for n in edited["Group name"]):
         st.caption("✏️ Groups still called *Checklist or codes* need a name: say what they are, for example "
                    "*Outdoor motivations* or *Campus features drawn*.")
-    return {g["group"]: {"name": str(n or "").strip(), "question": str(q or "").strip()}
-            for g, n, q in zip(groups, edited["Group name"], edited["Question asked"])
-            if str(n or "").strip() != g["group"] or str(q or "").strip() != (g["question"] or "")}
+    return {g: e for g, e in edits.items() if g in {x["group"] for x in groups}}
 
+
+def _move_control(rows: list[dict], edits: dict[str, dict], moves: dict[str, str]) -> None:
+    """Move one or more columns to another group, or to a new one."""
+    groups = [g["group"] for g in PD.group_summary(rows)]
+    shown = lambda g: (edits.get(g) or {}).get("name") or g  # noqa: E731
+    with st.expander("↔️ Move columns to another group", expanded=bool(moves)):
+        st.caption("A column in the wrong group? Pick it (or several), choose where it belongs, and move it.")
+        included = [r for r in PD.included(rows) if r.get("construct") and r["construct"] != "Standard variable"]
+        picked = st.multiselect("Columns to move", [r["original"] for r in included],
+                                key=f"{K}move_cols_{len(moves)}",
+                                format_func=lambda o: next(f"{r['column']} · {r['original']} (now in {shown(r['construct'])})"
+                                                           for r in included if r["original"] == o))
+        c1, c2 = st.columns(2)
+        target = c1.selectbox("Move to", groups + ["__new__"], key=K + "move_to",
+                              format_func=lambda g: "➕ A new group…" if g == "__new__" else shown(g))
+        new_name = c2.text_input("New group's name", key=K + "move_new") if target == "__new__" else ""
+        b1, b2 = st.columns(2)
+        if b1.button("Move", type="primary", disabled=not picked or (target == "__new__" and not new_name.strip()),
+                     key=K + "move_go"):
+            for original in picked:
+                moves[original] = new_name.strip() if target == "__new__" else target
+            st.rerun()
+        if moves:
+            st.markdown("Moved: " + "; ".join(f"{o} → *{shown(t)}*" for o, t in moves.items()))
+            if b2.button("Undo all moves", key=K + "move_undo"):
+                moves.clear()
+                st.rerun()
 
 def _repeated_names(rows: list[dict]) -> None:
     """Columns whose header appears more than once in the file (several "Other"s): the HuMeta name each gets."""
