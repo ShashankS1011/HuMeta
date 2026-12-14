@@ -72,11 +72,6 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.error("That sheet has no table. Check that the column names are in the first row.")
         return
     people, summary = PD.participant_rows(df)
-    repeats = [c for c in df.columns if re.search(r" \(\d+\)$", c)]
-    if repeats:
-        st.info("Some column names appear more than once in your file, so HuMeta numbers the repeats to tell them apart: "
-                + ", ".join(f"**{c}**" for c in repeats[:8]) + (" ..." if len(repeats) > 8 else "")
-                + ". Your file isn't changed; the data dictionary lists each by its column letter too.")
     st.success(f"Read **{len(df.columns)} columns** and **{len(people)} rows** from {upload.name}"
                + (f" (sheet {sheet})" if len(sheets) > 1 else "") + ".")
     if summary:
@@ -129,6 +124,7 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.markdown("Columns that belong together, such as the answer options to one question or the items of one scale, "
                 "form a **group** (a construct). **Give each group a clear name** and the **question** participants "
                 "were asked. Every column in the group gets them.")
+    _repeated_names(st.session_state[K + "rows"])
     edits = _group_table(st.session_state[K + "rows"])
     st.session_state[K + "rows_grouped"] = PD.apply_groups(st.session_state[K + "rows"], edits)
     st.subheader("4b · Every column")
@@ -565,3 +561,20 @@ def _group_table(rows: list[dict]) -> dict[str, dict]:
     return {g["group"]: {"name": str(n or "").strip(), "question": str(q or "").strip()}
             for g, n, q in zip(groups, edited["Group name"], edited["Question asked"])
             if str(n or "").strip() != g["group"] or str(q or "").strip() != (g["question"] or "")}
+
+
+def _repeated_names(rows: list[dict]) -> None:
+    """Columns whose header appears more than once in the file (several "Other"s): the HuMeta name each gets."""
+    bases: dict[str, list[dict]] = {}
+    for r in rows:
+        bases.setdefault(re.sub(r" \(\d+\)$", "", r["original"]), []).append(r)
+    repeated = [r for group in bases.values() if len(group) > 1 for r in group]
+    if repeated:
+        st.info("**Repeated column names.** Your file has more than one column called "
+                + ", ".join(f"\"{b}\"" for b, g in bases.items() if len(g) > 1)
+                + ". HuMeta names each by the group it belongs to:\n\n"
+                + "\n".join(f"* Column {r['column']} ({re.sub(r' [(][0-9]+[)]$', '', r['original'])}) → `{r['name']}`"
+                             + (f", in *{r['construct']}*" if r.get("construct") and r["construct"] != "Standard variable"
+                                else "") for r in repeated[:12])
+                + "\n\nNaming a group below (4a) also renames its Other column, e.g. *Outdoor motivations* → "
+                "`other_outdoor_motivations`. Your file isn't changed.")

@@ -225,6 +225,9 @@ def apply_groups(rows: list[dict], edits: dict[str, dict]) -> list[dict]:
         if e:
             if (e.get("name") or "").strip():
                 r["construct"] = e["name"].strip()
+                if r.get("auto_other") and r["name"] == r["auto_other"]:  # show the new name in the table right away
+                    r["name"] = r["auto_other"] = naming.slugify(f"other_{r['construct']}", naming.MAX_LENGTH)
+                    r["label"] = f"Other: {r['construct'][0].lower() + r['construct'][1:]}"
             q = (e.get("question") or "").strip()
             if q:
                 r["group_question"] = q

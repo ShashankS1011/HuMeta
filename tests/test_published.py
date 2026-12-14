@@ -394,3 +394,14 @@ def test_published_instruments_not_in_the_library_link_studies_by_doi(lib):
     index = {"datasets": [{"id": "other", "title": "B", "instrument_dois": ["10.1177/0013916508318748"]}]}
     match = datasets.related(index, records[0])
     assert match and "published instrument (by DOI)" in match[0].reasons[0]
+
+
+def test_renaming_a_group_renames_its_other_in_the_table(lib):
+    header = ["ID", "To relax", "To have fun", "Other", "Age"]
+    rows = [[str(i), "1" if i % 2 else "", "1", "" if i % 3 else "1", "20"] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    rows = P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], "", lib)
+    group = next(r["construct"] for r in rows if r["original"] == "Other")
+    other = next(r for r in P.apply_groups(rows, {group: {"name": "Outdoor motivations"}}) if r["original"] == "Other")
+    assert other["name"] == "other_outdoor_motivations" and other["label"] == "Other: outdoor motivations"
