@@ -90,8 +90,10 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         "> **Construct** → measured by a **Measure** (with its **Reference**: a DOI or citation, or *THIS STUDY* for "
         "questions you wrote) → made of **Items** → each with **Response options**. A **Derived score** is calculated "
         "from items, with a definition of how.\n\n"
-        "You lay this out in the **HuMeta measures template**, an Excel file with three sheets (Constructs, Measures, "
-        "Columns). HuMeta fills it in from your data's column names first, so you correct rather than type.")
+        "You lay this out in the **HuMeta measures template**, an Excel file with two sheets to fill in: **Measures** "
+        "(each construct, its definition, the measure used, its kind, and its reference) and **Items** (every column "
+        "of your data, already listed: pick its measure, then give its wording and response options; scores and "
+        "themes say how they are calculated). HuMeta fills in what it can first, so you correct rather than type.")
     st.markdown("**Already have a document listing your constructs, measures, and items?** For example a table in "
                 "your paper, a codebook, or a measures appendix. Upload it and HuMeta fills the template from it.")
     own = st.file_uploader("Your constructs, measures, and items document (optional: Word, Excel, CSV, PDF, or text)",
@@ -128,13 +130,14 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                        "row (Construct, Measure, Reference, Item, Response options) works best; or fill in the template "
                        "directly.")
     st.download_button("⬇️ Download your measures template (.xlsx)",
-                       MT.make_template(st.session_state[K + "suggested"], doc=own_doc),
+                       MT.make_template(st.session_state[K + "suggested"], doc=own_doc,
+                                        observed={c: sorted(set(people[c]) - {""}) for c in people.columns}),
                        file_name="HuMeta-measures-template.xlsx", key=K + "template_dl",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     filled = st.file_uploader("Upload your filled-in measures template (.xlsx)", type=["xlsx"], key=K + "template")
     if not filled:
-        st.info("⏸️ **Fill in the measures template to continue.** Download it above, complete the three sheets "
-                "(the *Start here* sheet explains each), and upload it here. Module 7 continues once it is uploaded.")
+        st.info("⏸️ **Fill in the measures template to continue.** Download it above, fill in the Measures and Items sheets "
+                "(the *Start here* sheet explains them), and upload it here. Module 7 continues once it is uploaded.")
         return
     template, problems = MT.read_template(filled.getvalue())
     if problems:

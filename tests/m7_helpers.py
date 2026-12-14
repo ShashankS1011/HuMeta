@@ -4,28 +4,29 @@
 from __future__ import annotations
 
 import io
+import re
 
 
 def fill_template(data: bytes, *, reference: str = "10.1177/0013916508318748", derived: str = "") -> bytes:
-    """Fill every blank: definitions, references, response options, wording; mark ``derived`` as a derived score."""
+    """Fill every blank: definitions, kinds, references, wording, labels for response options; mark ``derived`` as a
+    score."""
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(data))
-    for row in wb["1 Constructs"].iter_rows(min_row=2):
-        if row[0].value and not row[1].value:
-            row[1].value = f"What {row[0].value} means."
     first = True
-    for row in wb["2 Measures"].iter_rows(min_row=2):
-        if row[0].value:
-            row[2].value = row[2].value or "Survey or questionnaire"
-            row[3].value = reference if first else "THIS STUDY"
-            row[4].value = row[4].value or "1 = Strongly agree; 2 = Agree; 3 = Disagree; 4 = Strongly disagree"
+    for row in wb["Measures"].iter_rows(min_row=2):
+        if row[2].value or row[0].value:
+            row[1].value = row[1].value or f"What {row[0].value} means."
+            row[3].value = row[3].value or "Survey or questionnaire"
+            row[4].value = row[4].value or (reference if first else "THIS STUDY")
             first = False
-    for row in wb["3 Columns"].iter_rows(min_row=2):
-        header, kind = row[1].value, row[2].value
+    for row in wb["Items"].iter_rows(min_row=2):
+        header, kind = row[1].value, row[4].value
         if header == derived:
-            row[2].value, row[7].value = "Derived score", "Sum of the drawing codes"
-        elif kind in ("Item", "Code", "Rubric criterion") and not row[5].value:
-            row[5].value = f"Wording of {header}"
+            row[4].value, row[8].value = "Score", "Sum of the drawing codes"
+        elif kind in ("Item", "Code", "Rubric criterion"):
+            row[6].value = row[6].value or f"Wording of {header}"
+            options = row[7].value or "1 = ; 2 = ; 3 = ; 4 ="
+            row[7].value = re.sub(r"(-?\d+)\s*=\s*(?=;|$)", lambda m: f"{m.group(1)} = Label {m.group(1)}", options)
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()

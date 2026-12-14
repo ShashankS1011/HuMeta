@@ -24,14 +24,20 @@ def lib():
 def test_template_is_prefilled_from_the_data(lib):
     from openpyxl import load_workbook
     rows = P.suggest(table(), PAPER, lib)
-    wb = load_workbook(io.BytesIO(MT.make_template(rows)))
-    assert wb.sheetnames == ["Start here", "1 Constructs", "2 Measures", "3 Columns", "Lists"]
-    cols = [[c.value for c in r] for r in wb["3 Columns"].iter_rows(min_row=2)]
-    assert [c[1] for c in cols] == list(table().columns)
-    kinds = {c[1]: c[2] for c in cols}
+    people, _ = P.participant_rows(table())
+    observed = {c: sorted(set(people[c]) - {""}) for c in people.columns}
+    wb = load_workbook(io.BytesIO(MT.make_template(rows, observed=observed)))
+    assert wb.sheetnames == ["Start here", "Measures", "Items", "Lists"]
+    items = [[c.value for c in r] for r in wb["Items"].iter_rows(min_row=2)]
+    assert [c[1] for c in items] == list(table().columns)
+    kinds = {c[1]: c[4] for c in items}
     assert kinds["ID (leave blank if no survey)"] == "Participant ID" and kinds["Age"] == "Demographic"
-    assert kinds["CN_1.Oneness"] == "Item" and kinds["Notes column"] == "Leave out"
-    assert "Construct  →  measured by a Measure" in wb["Start here"]["B2"].value
+    assert kinds["CN_1.Oneness"] == "Item" and kinds["Notes column"] == "Leave out" and kinds["River"] == "Code"
+    one = next(c for c in items if c[1] == "CN_1.Oneness")
+    assert one[2] == "Scale items (CN)" and one[3].startswith("=IFERROR(INDEX(Measures!")  # construct fills in
+    assert one[7] == "1 = ; 2 = ; 3 = ; 4 = "  # the values found, to label
+    assert next(c for c in items if c[1] == "River")[7] == "0 = Absent; 1 = Present"
+    assert "Construct  →  Measure  →  Items  →  Response options" in wb["Start here"]["B2"].value
 
 
 def test_an_unfilled_template_lists_what_is_missing(lib):
@@ -40,6 +46,7 @@ def test_an_unfilled_template_lists_what_is_missing(lib):
     assert any("one-sentence definition" in p for p in problems)
     assert any("give a reference" in p for p in problems)
     assert any("response options" in p for p in problems)
+    assert MT.unlabelled_options("1 = ; 2 = Agree") == ["1"]
     assert MT.read_template(b"not a workbook")[1]
 
 
@@ -56,8 +63,8 @@ def test_filled_template_becomes_the_metadata(lib):
     d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
     one = d["CN_1.Oneness"]
     assert one["item_wording"] == "I often feel a sense of oneness with the natural world around me."
-    assert "1 = Strongly agree" in one["values"] and one["instrument_doi"] == "10.1177/0013916508318748"
-    assert "Derived score: Sum of the drawing codes" in d["Plants"]["notes"]
+    assert "1 = Label 1" in one["values"] and one["instrument_doi"] == "10.1177/0013916508318748"
+    assert "Score: Sum of the drawing codes" in d["Plants"]["notes"]
     record = json.loads(files["humeta.json"])
     assert {"identifier": "10.1177/0013916508318748", "identifier_type": "DOI", "relation": "IsCollectedBy"} in \
         record["resource"]["related"]
@@ -102,12 +109,14 @@ def test_reads_a_measures_table_from_word_and_fills_the_template(lib):
     assert matches["CN_1.Oneness"]["number"] == "1" and matches["CN_2.Community"]["number"] == "2"
     assert matches["River"]["kind"] == "Code"
     wb = load_workbook(io.BytesIO(MT.make_template(rows, doc=doc)))
-    measures = {r[0].value: [x.value for x in r] for r in wb["2 Measures"].iter_rows(min_row=2)}
-    assert measures["Connectedness to Nature Scale"][1:4] == ["Environmental connectedness", "Survey or questionnaire",
-                                                              "10.1016/j.jenvp.2004.10.001"]
-    cols = {r[1].value: [x.value for x in r] for r in wb["3 Columns"].iter_rows(min_row=2)}
-    assert cols["CN_1.Oneness"][2:5] == ["Item", "Connectedness to Nature Scale", "1"]
-    assert cols["River"][2:4] == ["Code", "Drawing codes"] and cols["River"][5].startswith("River")
+    measures = {r[2].value: [x.value for x in r] for r in wb["Measures"].iter_rows(min_row=2)}
+    assert measures["Connectedness to Nature Scale"] == ["Environmental connectedness", "Feeling part of nature.",
+                                                         "Connectedness to Nature Scale", "Survey or questionnaire",
+                                                         "10.1016/j.jenvp.2004.10.001"]
+    items = {r[1].value: [x.value for x in r] for r in wb["Items"].iter_rows(min_row=2)}
+    assert items["CN_1.Oneness"][2] == "Connectedness to Nature Scale" and items["CN_1.Oneness"][4:6] == ["Item", "1"]
+    assert items["River"][2] == "Drawing codes" and items["River"][4] == "Code" and items["River"][6].startswith("River")
+    assert items["River"][7] == "0 = Absent; 1 = Present"
 
 
 def test_reads_a_plain_text_interview_codebook():

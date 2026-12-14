@@ -26,17 +26,19 @@ import re
 from oem import naming
 
 THIS_STUDY = "THIS STUDY"
-#: What a data column can be. Items and codes belong to a measure; codes are categories applied when coding
-#: interviews, observations, drawings, or other artifacts; rubric criteria are scored at levels.
-KINDS = ["Item", "Code", "Rubric criterion", "Open response", "Derived score", "Participant ID", "Demographic",
+#: What a data column can be. Items, codes, and rubric criteria belong to a measure and have response options;
+#: a score is calculated from a measure's items, and a theme is built from codes.
+KINDS = ["Item", "Code", "Rubric criterion", "Open response", "Score", "Theme", "Participant ID", "Demographic",
          "Other", "Leave out"]
 MEASURED_KINDS = {"Item", "Code", "Rubric criterion", "Open response"}
-CONSTRUCT_HEAD = ["Construct", "Definition (one sentence)"]
-MEASURE_HEAD = ["Measure", "Construct it measures", "Kind of measure", "Reference (DOI, citation, or THIS STUDY)",
-                "Response options, code values, or rubric levels (for all its columns)"]
-COLUMN_HEAD = ["Column", "Header in your data", "What is this column?", "Measure", "Item or code number",
-               "Wording (item), definition (code), or description (rubric criterion)",
-               "Response options or levels (if different)", "How the derived score is calculated"]
+OPTION_KINDS = {"Item", "Code", "Rubric criterion"}
+DERIVED_KINDS = {"Score", "Theme"}
+MEASURES_SHEET, ITEMS_SHEET = "Measures", "Items"
+MEASURE_HEAD = ["Construct", "Construct definition (one sentence)", "Measure", "Kind of measure",
+                "Reference (DOI, citation, or THIS STUDY)"]
+ITEM_HEAD = ["Column", "Header in your data", "Measure", "Construct (fills in)", "What is this column?",
+             "Item or code number", "Wording (item), definition (code), or description",
+             "Response options (code = label; code = label)", "Score or theme: how it is calculated or built"]
 #: The kinds of measure: the HuMeta profile's data collection methods, the list Module 1 uses (id, label)
 METHODS = [
     ("survey", "Survey or questionnaire"), ("assessment", "Test or assessment"), ("interview", "Interview"),
@@ -52,148 +54,143 @@ METHODS = [
 ]
 METHOD_BY_LABEL = {label.lower(): mid for mid, label in METHODS} | {mid: mid for mid, _ in METHODS}
 HELP = [
-    ("How a study's measures fit together", ""),
-    ("", "Construct  →  measured by a Measure (with a Reference)  →  made of Items  →  each with Response options"),
-    ("", "A Derived score is calculated from items, with a definition of how."),
+    ("Describe your measures in two steps", ""),
+    ("", "Construct  →  Measure  →  Items  →  Response options"),
     ("", ""),
-    ("1 · Constructs", "What the study measured, each with a one-sentence definition. Example: Environmental "
-                       "connectedness — the feeling of being part of the natural world."),
-    ("2 · Measures", "How each construct was measured: a survey or test, an interview or focus-group protocol with "
-                     "its coding scheme, an observation protocol, a rubric or coding scheme for drawings, writing, or "
-                     "other work. Kind of measure: from the list (the same list as HuMeta's Module 1). Reference: the "
-                     "DOI or citation of a published instrument or coding scheme (e.g. 10.1016/j.jenvp.2004.10.001), "
-                     "or THIS STUDY for ones your team made. Response options: the choices for all its items (e.g. "
-                     "1 = Strongly agree; 2 = Agree; 3 = Disagree; 4 = Strongly disagree), the values of its codes "
-                     "(e.g. 0 = Absent; 1 = Present, or a count), or its rubric levels (e.g. 0 = Missing; 1 = "
-                     "Emerging; 2 = Proficient)."),
-    ("3 · Columns", "Every column in your data file, already listed. Say what each is:\n"
-                    "• Item: a question or prompt participants answered (give its wording).\n"
-                    "• Code: a category applied when coding interviews, observations, drawings, or other work "
-                    "(give its definition, e.g. River: a river, stream, or creek is drawn).\n"
-                    "• Rubric criterion: a criterion scored at levels (give a description).\n"
-                    "• Open response: free text, such as an answer to an open question or a transcript excerpt.\n"
-                    "• Derived score: calculated from other columns (say how, e.g. Mean of items 1-21, reverse-scored; "
-                    "or Number of natural features coded).\n"
-                    "• Participant ID, Demographic, Other, or Leave out (not shared)."),
+    ("Step 1 · Measures",
+     "One row per measure. Construct: what you measured, with a one-sentence definition. Measure: what you used to "
+     "measure it (a survey or scale, an interview coding scheme, an observation protocol, a rubric, drawing codes). "
+     "Kind of measure: pick from the list. Reference: the DOI or citation of a published measure, or THIS STUDY if "
+     "your team made it. Two measures of one construct? Use two rows with the same construct."),
+    ("Step 2 · Items",
+     "One row per column of your data, already listed. Pick each column's Measure (its construct fills in). Then say "
+     "what the column is and give its wording and response options:\n"
+     "• Item: a question or prompt. Wording: the item as participants saw it. Response options: e.g. 1 = Strongly "
+     "agree; 2 = Agree; 3 = Disagree; 4 = Strongly disagree.\n"
+     "• Code: a category applied when coding interviews, observations, drawings, or other work. Definition: what "
+     "counts, e.g. a river, stream, or creek is drawn. Response options: e.g. 0 = Absent; 1 = Present.\n"
+     "• Rubric criterion: a criterion scored at levels, e.g. 0 = Missing; 1 = Emerging; 2 = Proficient.\n"
+     "• Open response: free text, such as an answer to an open question or a quote.\n"
+     "• Score: calculated from a measure's items. Say how, e.g. Mean of items 1-21, items 3, 11, 12 reverse-scored.\n"
+     "• Theme: built from codes (qualitative). Say how, e.g. Present if Peer support or Faculty support is coded.\n"
+     "• Participant ID, Demographic, Other, or Leave out (not shared): no measure needed."),
     ("", ""),
-    ("Examples", "Survey: Environmental connectedness → Connectedness to Nature Scale (Survey; 10.1016/j.jenvp.2004."
-                 "10.001) → items CN_1 … CN_14, 1 = Strongly agree … 5 = Strongly disagree.\n"
-                 "Interview: Sense of belonging → Belonging interview coding scheme (Interview; THIS STUDY) → codes "
-                 "Peer support, Faculty support, Isolation, each 0 = Absent; 1 = Present.\n"
-                 "Drawings: Natural environment model → Drawing codes (Visual or arts-based methods; THIS STUDY) → "
-                 "codes River, Plants, Animals → derived score NaturalSum = number of natural features coded.\n"
-                 "Observation: Instructor practices → COPUS (Observation; DOI) → codes Lec, PQ, CQ per 2-minute "
-                 "interval, 0/1."),
+    ("Tips",
+     "HuMeta filled in what it could from your column names and any document you uploaded: correct it. Response "
+     "options show the values found in your data (e.g. 1 = ; 2 = ; 3 = ; 4 =): add the labels. Copy a filled "
+     "Response options cell down to items that share it. Save as .xlsx and upload it to Module 7."),
     ("", ""),
-    ("Tips", "HuMeta filled in its best guesses from your column names and any survey or paper you uploaded: correct "
-             "them. Use the dropdowns so names match across sheets. Response options are written as code = label, "
-             "separated by semicolons. Save as .xlsx and upload it to Module 7."),
+    ("Examples",
+     "Survey: Environmental connectedness → Connectedness to Nature Scale (Survey; 10.1016/j.jenvp.2004.10.001) → items "
+     "CN_1 … CN_14, each 1 = Strongly agree … 5 = Strongly disagree → Score: EC = mean of the items.\n"
+     "Interview: Sense of belonging → Belonging coding scheme (Interview; THIS STUDY) → codes Peer support, Faculty "
+     "support, Isolation, each 0 = Absent; 1 = Present → Theme: Support = Peer or Faculty support coded.\n"
+     "Drawings: Natural environment model → Drawing codes (Visual or arts-based methods; THIS STUDY) → codes River, "
+     "Plants, Animals → Score: NaturalSum = number of natural features coded.\n"
+     "Observation: Instructor practices → COPUS (Observation; DOI) → codes Lec, PQ, CQ per 2-minute interval, 0/1."),
 ]
 
 
 # ------------------------------------------------------------------ writing
-def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: dict | None = None) -> bytes:
-    """The workbook, pre-filled from Module 7's proposals (one per data column), group names and questions, and the
-    researcher's own constructs-measures-items document if they uploaded one (:func:`read_document`)."""
+def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: dict | None = None,
+                  observed: dict[str, list[str]] | None = None) -> bytes:
+    """The workbook, pre-filled from Module 7's proposals (one per data column), group definitions, the researcher's
+    own constructs-measures-items document (:func:`read_document`), and the values found in each column."""
     if doc and (doc.get("items") or doc.get("measures")):
         rows = _rows_from_document(rows, doc)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.datavalidation import DataValidation
 
-    groups = groups or {}
+    groups, doc, observed = groups or {}, doc or {}, observed or {}
     wb = Workbook()
     ws = wb.active
     ws.title = "Start here"
     for r in HELP:
         ws.append(list(r))
     ws["A1"].font = Font(bold=True, size=14)
-    ws["B2"].font = Font(bold=True)
-    ws.column_dimensions["A"].width = 18
+    ws["B2"].font = Font(bold=True, size=13)
+    ws.column_dimensions["A"].width = 20
     ws.column_dimensions["B"].width = 120
-    for row in ws.iter_rows(min_row=5):
+    for row in ws.iter_rows(min_row=3):
+        row[0].font = Font(bold=True)
         row[1].alignment = Alignment(wrap_text=True, vertical="top")
 
     head = PatternFill("solid", fgColor="E8EEF7")
-    doc = doc or {}
-    doc_measures = doc.get("measures") or {}
+    auto = PatternFill("solid", fgColor="F3F3F3")
     labels = {mid: label for mid, label in METHODS}
-    measures = list(doc_measures)  # the document's measures first, then HuMeta's groups that aren't in it
+    doc_measures = doc.get("measures") or {}
+    measures = list(doc_measures)
     for r in rows:
         g = r.get("construct") or ""
-        if r.get("include") and g and g != "Standard variable" and g not in measures:
+        if r.get("include") and g and g not in ("Standard variable", "Derived scores", "Other measures") \
+                and g not in measures:
             measures.append(g)
-    constructs = list(doc.get("constructs") or {})
-    for g in measures:
-        cname = (doc_measures.get(g) or {}).get("construct") or g
-        if cname not in constructs:
-            constructs.append(cname)
 
-    c = wb.create_sheet("1 Constructs")
-    c.append(CONSTRUCT_HEAD)
-    for g in constructs:
-        c.append([g, (doc.get("constructs") or {}).get(g) or (groups.get(g) or {}).get("definition", "")])
-    m = wb.create_sheet("2 Measures")
-    m.append(MEASURE_HEAD)
+    ms = wb.create_sheet(MEASURES_SHEET)
+    ms.append(MEASURE_HEAD)
     for g in measures:
         dm = doc_measures.get(g) or {}
         members = [r for r in rows if r.get("construct") == g]
-        source = dm.get("reference") or next((r.get("source") for r in members if r.get("source")), "")
+        construct = dm.get("construct") or g
+        definition = (doc.get("constructs") or {}).get(construct) or (groups.get(g) or {}).get("definition", "")
         method = METHOD_BY_LABEL.get((dm.get("method") or "").lower()) or _method_guess(dm.get("method") or (g if dm else ""))
-        kind = labels.get(method, "") if method else (
-            "Visual or arts-based methods (e.g., photo elicitation, photovoice, drawing)" if members and
-            members[0].get("kind") == "binary" and not members[0].get("group_question") else "")
-        options = dm.get("options") or (_options_text(members[0]) if members else "")
-        m.append([g, dm.get("construct") or g, kind, source, options])  # the researcher decides any blank reference
-    cols = wb.create_sheet("3 Columns")
-    cols.append(COLUMN_HEAD)
-    for r in rows:
-        kind = ("Participant ID" if r.get("standard") == "participant_id" else
-                "Demographic" if r.get("standard") else
-                "Leave out" if not r.get("include") else
-                "Derived score" if r.get("construct") == "Derived scores" else
-                "Open response" if r.get("kind") == "text" else
-                "Other" if r.get("construct") in ("Other measures", "") else
-                "Code" if r.get("kind") == "binary" and not r.get("group_question") else "Item")
+        if not method and members and members[0].get("kind") == "binary" and not members[0].get("group_question"):
+            method = "visual_methods"
+        reference = dm.get("reference") or next((r.get("source") for r in members if r.get("source")), "")
+        ms.append([construct, definition, g, labels.get(method, ""), reference])  # the researcher decides blanks
+
+    its = wb.create_sheet(ITEMS_SHEET)
+    its.append(ITEM_HEAD)
+    for i, r in enumerate(rows, start=2):
         hit = r.get("_doc")
-        if hit:
-            kind = hit["kind"]
+        kind = hit["kind"] if hit else (
+            "Participant ID" if r.get("standard") == "participant_id" else
+            "Demographic" if r.get("standard") else
+            "Leave out" if not r.get("include") else
+            "Score" if r.get("construct") == "Derived scores" else
+            "Open response" if r.get("kind") == "text" else
+            "Other" if r.get("construct") in ("Other measures", "") else
+            "Code" if r.get("kind") == "binary" and not r.get("group_question") else "Item")
         measured = kind in MEASURED_KINDS
         number = (hit or {}).get("number") or (_guess_number(r["original"]) if kind == "Item" else "")
         wording = re.sub(r"\s*\[[^\]]*\]$", "", r.get("item_text") or "") if kind in ("Item", "Code") else ""
-        cols.append([r["column"], r["original"], kind, r["construct"] if measured else "", number, wording,
-                     (hit or {}).get("options", ""), ""])
+        options = (hit or {}).get("options") or (_options_text(r, observed.get(r["original"])) if kind in OPTION_KINDS
+                                                 else "")
+        its.append([r["column"], r["original"], r["construct"] if measured and r["construct"] in measures else "",
+                    f'=IFERROR(INDEX({MEASURES_SHEET}!$A:$A,MATCH(C{i},{MEASURES_SHEET}!$C:$C,0)),"")',
+                    kind, number, wording, options, ""])
+        its.cell(row=i, column=4).fill = auto
+
     lists = wb.create_sheet("Lists")
     lists.append(["Kinds of measure (Module 1)", "What a column can be"])
     for i in range(max(len(METHODS), len(KINDS))):
         lists.append([METHODS[i][1] if i < len(METHODS) else None, KINDS[i] if i < len(KINDS) else None])
     lists.sheet_state = "hidden"
-    for sheet, widths in ((c, [36, 90]), (m, [36, 36, 40, 48, 70]), (cols, [8, 36, 18, 36, 12, 70, 40, 60])):
+    for sheet, widths in ((ms, [32, 60, 36, 40, 44]), (its, [8, 32, 32, 28, 18, 10, 60, 50, 50])):
         for i, w in enumerate(widths):
             sheet.column_dimensions[chr(65 + i)].width = w
         for cell in sheet[1]:
             cell.font, cell.fill = Font(bold=True), head
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
         sheet.freeze_panes = "A2"
-    last = max(len(rows) + 1, 2)
-    kinds = DataValidation(type="list", formula1=f"=Lists!$B$2:$B${len(KINDS) + 1}", allow_blank=True)
+    last = max(len(rows) + 1, 2) + 200
     methods = DataValidation(type="list", formula1=f"=Lists!$A$2:$A${len(METHODS) + 1}", allow_blank=True)
-    m.add_data_validation(methods)
-    methods.add("C2:C200")
-    cols.add_data_validation(kinds)
-    kinds.add(f"C2:C{last + 200}")
-    measure_list = DataValidation(type="list", formula1="='2 Measures'!$A$2:$A$200", allow_blank=True)
-    cols.add_data_validation(measure_list)
-    measure_list.add(f"D2:D{last + 200}")
-    construct_list = DataValidation(type="list", formula1="='1 Constructs'!$A$2:$A$200", allow_blank=True)
-    m.add_data_validation(construct_list)
-    construct_list.add("B2:B200")
+    ms.add_data_validation(methods)
+    methods.add("D2:D300")
+    kinds = DataValidation(type="list", formula1=f"=Lists!$B$2:$B${len(KINDS) + 1}", allow_blank=True)
+    its.add_data_validation(kinds)
+    kinds.add(f"E2:E{last}")
+    measure_list = DataValidation(type="list", formula1=f"={MEASURES_SHEET}!$C$2:$C$300", allow_blank=True)
+    its.add_data_validation(measure_list)
+    measure_list.add(f"C2:C{last}")
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
 
 
 def _rows_from_document(rows: list[dict], doc: dict) -> list[dict]:
-    """Proposals with the document's constructs, measures, wording, and numbers applied, for pre-filling."""
+    """Proposals with the document's measures, wording, and numbers applied, for pre-filling."""
     matches = match_document(rows, doc)
     out = []
     for r in rows:
@@ -226,9 +223,13 @@ def _guess_number(header: str):
     return int(found[-1]) if found else ""
 
 
-def _options_text(r: dict) -> str:
+def _options_text(r: dict, values: list[str] | None = None) -> str:
+    """Pre-filled response options: checklists and codes get labels; rating items get the values found, to label."""
     if r.get("kind") == "binary":
         return "0 = Not selected; 1 = Selected" if r.get("group_question") else "0 = Absent; 1 = Present"
+    nums = sorted({int(float(v)) for v in values or [] if re.fullmatch(r"-?\d+(\.0+)?", str(v).strip())})
+    if nums and len(nums) <= 11:
+        return "; ".join(f"{n} = " for n in nums)
     return ""
 
 
@@ -243,77 +244,83 @@ def parse_options(text: str) -> list[tuple[int, str]]:
     return out
 
 
+def unlabelled_options(text: str) -> list[str]:
+    """Codes written without a label: '1 = ; 2 = Agree' -> ['1']."""
+    return re.findall(r"(?:^|;)\s*(-?\d+)\s*[=:]\s*(?=;|$)", text or "")
+
+
 def _cell(v) -> str:
     return "" if v is None else str(v).strip()
 
 
 def read_template(data: bytes) -> tuple[dict, list[str]]:
     """(template, problems) from a filled workbook. The template: constructs {name: definition}, measures {name:
-    {construct, reference, options}}, columns [{column, header, kind, measure, number, wording, options, calculation}]."""
+    {construct, definition, method, reference}}, columns [{column, header, kind, measure, number, wording, options,
+    calculation}]."""
     from openpyxl import load_workbook
     try:
         wb = load_workbook(io.BytesIO(data), data_only=True)
     except Exception:  # noqa: BLE001 - shown as a problem
         return {}, ["HuMeta couldn't open that file. Upload the template as an Excel (.xlsx) file."]
-    need = ["1 Constructs", "2 Measures", "3 Columns"]
-    missing = [n for n in need if n not in wb.sheetnames]
+    missing = [n for n in (MEASURES_SHEET, ITEMS_SHEET) if n not in wb.sheetnames]
     if missing:
         return {}, [f"This isn't the HuMeta measures template: it has no sheet called {', '.join(missing)}. "
                     "Download the template from Module 7 and fill it in."]
-    rows = lambda name: [[_cell(v) for v in r] for r in wb[name].iter_rows(min_row=2, values_only=True)  # noqa: E731
-                         if any(_cell(v) for v in r)]
-    constructs = {r[0]: (r[1] if len(r) > 1 else "") for r in rows("1 Constructs") if r[0]}
-    measures = {}
-    for r in rows("2 Measures"):
-        r = (r + [""] * 5)[:5]
-        if r[0]:
-            measures[r[0]] = {"construct": r[1], "method": METHOD_BY_LABEL.get(r[2].lower(), "") if r[2] else "",
-                              "method_text": r[2], "reference": r[3], "options": r[4]}
+    rows = lambda name, n: [(([_cell(v) for v in r]) + [""] * n)[:n]  # noqa: E731
+                            for r in wb[name].iter_rows(min_row=2, values_only=True) if any(_cell(v) for v in r)]
+    constructs, measures, problems = {}, {}, []
+    for construct, definition, measure, method_text, reference in rows(MEASURES_SHEET, 5):
+        name = measure or construct
+        if not name:
+            continue
+        if definition and not constructs.get(construct):
+            constructs[construct] = definition
+        constructs.setdefault(construct, "")
+        measures[name] = {"construct": construct, "definition": definition, "method_text": method_text,
+                          "method": METHOD_BY_LABEL.get(method_text.lower(), "") if method_text else "",
+                          "reference": reference, "options": ""}
+        where = f"Measures: '{name}'"
+        if not construct:
+            problems.append(f"{where}: say which construct it measures.")
+        if not reference:
+            problems.append(f"{where}: give a reference (a DOI or citation, or {THIS_STUDY}).")
+        if not method_text:
+            problems.append(f"{where}: choose its kind of measure (survey, interview, observation, ...).")
+        elif not measures[name]["method"]:
+            problems.append(f"{where}: '{method_text}' isn't on the list of kinds of measure; choose from the dropdown.")
+    for construct, definition in constructs.items():
+        if construct and not definition:
+            problems.append(f"Measures: give the construct '{construct}' a one-sentence definition.")
     columns = []
-    for r in rows("3 Columns"):
-        r = (r + [""] * 8)[:8]
-        columns.append({"column": r[0], "header": r[1], "kind": r[2] or "Item", "measure": r[3], "number": r[4],
-                        "wording": r[5], "options": r[6], "calculation": r[7]})
-    problems = []
-    for name, m in measures.items():
-        if not m["construct"]:
-            problems.append(f"Measures: say which construct '{name}' measures.")
-        elif m["construct"] not in constructs:
-            problems.append(f"Measures: '{name}' measures '{m['construct']}', which isn't on the Constructs sheet.")
-        if not m["reference"]:
-            problems.append(f"Measures: give a reference for '{name}' (a DOI or citation, or {THIS_STUDY}).")
-        if not m["method_text"]:
-            problems.append(f"Measures: choose the kind of measure for '{name}' (survey, interview, observation, ...).")
-        elif not m["method"]:
-            problems.append(f"Measures: '{m['method_text']}' isn't on the list of kinds of measure; choose from the dropdown.")
-    for name, definition in constructs.items():
-        if not definition:
-            problems.append(f"Constructs: give '{name}' a one-sentence definition.")
-    for c in columns:
-        where = f"Columns: {c['column']} ({c['header']})"
+    for column, header, measure, _construct, kind, number, wording, options, calculation in rows(ITEMS_SHEET, 9):
+        c = {"column": column, "header": header, "kind": kind or "Item", "measure": measure, "number": number,
+             "wording": wording, "options": options, "calculation": calculation}
+        columns.append(c)
+        where = f"Items: {column} ({header})"
         if c["kind"] not in KINDS:
             problems.append(f"{where}: 'What is this column?' must be one of {', '.join(KINDS)}.")
+            continue
+        what = c["kind"].lower()
         if c["kind"] in MEASURED_KINDS:
-            what = {"Item": "item", "Code": "code", "Rubric criterion": "rubric criterion",
-                    "Open response": "open response"}[c["kind"]]
-            if not c["measure"]:
-                problems.append(f"{where}: a {what} needs its measure.")
-            elif c["measure"] not in measures:
-                problems.append(f"{where}: measure '{c['measure']}' isn't on the Measures sheet.")
-            if not c["wording"] and c["kind"] != "Open response":
+            if not measure:
+                problems.append(f"{where}: pick its measure.")
+            elif measure not in measures:
+                problems.append(f"{where}: measure '{measure}' isn't on the Measures sheet.")
+            if not wording and c["kind"] != "Open response":
                 problems.append(f"{where}: give the {what}'s " + {"item": "wording", "code": "definition"}.get(
                     what, "description") + ".")
-            if c["kind"] in ("Item", "Rubric criterion") and not (
-                    c["options"] or (measures.get(c["measure"]) or {}).get("options")):
-                problems.append(f"{where}: give its response options or levels (here, or for its measure).")
-        if c["kind"] == "Derived score" and not c["calculation"]:
-            problems.append(f"{where}: say how the derived score is calculated.")
-        for text in (c["options"],):
-            if text and not parse_options(text):
+        if c["kind"] in OPTION_KINDS:
+            if not options:
+                problems.append(f"{where}: give its response options (code = label; code = label).")
+            elif unlabelled_options(options):
+                problems.append(f"{where}: add labels to the response options ({options.strip()}).")
+            elif not parse_options(options):
                 problems.append(f"{where}: write response options as code = label; code = label.")
-    for name, m in measures.items():
-        if m["options"] and not parse_options(m["options"]):
-            problems.append(f"Measures: write the response options for '{name}' as code = label; code = label.")
+        if c["kind"] in DERIVED_KINDS:
+            if not calculation:
+                problems.append(f"{where}: say how the {what} is " + ("calculated." if what == "score" else "built."))
+            if measure and measure not in measures:
+                problems.append(f"{where}: measure '{measure}' isn't on the Measures sheet.")
     return {"constructs": constructs, "measures": measures, "columns": columns}, problems
 
 
@@ -373,7 +380,7 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
                                   f"Rubric criterion: {c['wording']}" if kind == "Rubric criterion" and c["wording"]
                                   else c["wording"] or r.get("item_text", ""))
                 r["item_text_from_group"] = False
-                options = c["options"] or m.get("options", "") or ("0 = Absent; 1 = Present" if kind == "Code" else "")
+                options = c["options"] or ("0 = Absent; 1 = Present" if kind == "Code" else "")
                 sid = scale_for(options) if kind != "Open response" else ""
                 if sid:
                     r["scale"] = sid
@@ -384,12 +391,13 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
                 r["source"] = "" if ref.upper() == THIS_STUDY else (c["measure"] if is_doi(ref) else ref)
                 if str(c["number"]).strip().isdigit():
                     study["item_numbers"][r["original"]] = int(str(c["number"]).strip())
-            elif kind == "Derived score":
+            elif kind in DERIVED_KINDS:
                 m = measures.get(c["measure"]) or {}
                 r["construct"] = m.get("construct") or c["measure"] or "Derived scores"
                 r["scale"] = ""
-                r["notes"] = f"Derived score: {c['calculation'].rstrip('.')}."
-                r["kind"] = "numeric"
+                r["measure_kind"] = kind
+                r["notes"] = f"{kind}: {c['calculation'].rstrip('.')}."
+                r["kind"] = "numeric" if kind == "Score" else r.get("kind", "numeric")
             elif kind == "Participant ID":
                 r["construct"], r["name"] = "Standard variable", "participant_id"
             elif kind == "Other" and r.get("construct") not in ("Standard variable",):
