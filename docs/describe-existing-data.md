@@ -166,9 +166,59 @@ Published items are also found by their wording: if your items match a
 Library instrument's items word for word, Step 4 links the group to that
 instrument and fills in the item numbers for you.
 
+## Guided questions (Step 2)
+
+Upload your instrument with the data. A **Qualtrics survey file (.qsf)** is the
+most accurate (Qualtrics: Tools → Import/Export → Export Survey); a PDF, Word,
+or text survey, protocol, or coding scheme also works. HuMeta groups the
+instrument's questions with the data columns that hold their answers and asks,
+one group at a time:
+
+* Do these belong together? (remove columns that don't)
+* What do they measure? (construct, one-sentence definition, measure name)
+* Where did these questions come from? (your team, a published instrument with
+  its DOI or citation, or adapted from one)
+* Are these items, codes, rubric criteria, or open responses, and what are the
+  answer choices? (read from the survey)
+* Is there an overall score? How is it determined, and which column holds it?
+
+The other columns (participant ID, demographics, survey metadata) are checked
+in one table; Qualtrics metadata such as IP address and location are left out.
+A summary shows construct → measure → items, and the answers can be saved as a
+measures template to keep, share, or upload later.
+
+### Making it easier
+
+* **Save and come back.** *Save my answers so far (.json)* keeps everything
+  answered, finished or not. Upload it under *Continue from saved answers* to
+  pick up where you left off, or to describe another file with the same
+  columns (another wave, site, or time point).
+* **REDCap.** Upload the project's data dictionary (.csv) as the instrument.
+  Calculated fields become scores, with their formula.
+* **What matched.** HuMeta says how many of the instrument's question columns
+  it found in the data and lists the rest; link renamed columns by hand under
+  *Link columns that were renamed*.
+* **The participant ID and demographics** (age, gender, race and ethnicity) are
+  never grouped as measures; they go to *The other columns*.
+* **Checks against the data.** If the data hold values that aren't among the
+  answer choices, HuMeta says so. If they hold the answer text ("Agree", as in a
+  Qualtrics export with choice text), HuMeta describes them with the codes and
+  can use the codes in the copy of the data with HuMeta names.
+* **Library suggestions.** When a group's wording or title matches a Library
+  instrument, *Use these details* fills in its construct, definition, name, and
+  reference.
+* **Copy answers to other groups**: the same source, answer choices, or score
+  in one step.
+* **Repeated measures.** Columns named for a time point (`LICS_1_pre`,
+  `LICS_1_post`, `W2_LICS_1`, `baseline_…`) are grouped with the same question
+  at the other time points, and their HuMeta names end in the time point
+  (`_pre`, `_post`, `_mid`, `_fu`, `_t1` … `_t6`). For one file per time point,
+  pick the file's time point and reuse your saved answers for each file. The
+  measures template's Items sheet has a *Time point* column too.
+
 ## The measures template
 
-Module 7 pauses at Step 2 until you upload the **HuMeta measures template**,
+The template is the other way through Step 2 (and how saved answers come back). Module 7 pauses at Step 2 until one way is complete. The **HuMeta measures template**
 which says how your data columns relate to what you measured:
 
 > Construct → Measure → Items → Response options

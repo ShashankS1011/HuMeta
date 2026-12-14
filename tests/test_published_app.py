@@ -56,7 +56,7 @@ def _page(root):
             filled = Upload(fill_template(MT.make_template(st.session_state["m7_suggested"])))
             filled.name = "template.xlsx"
             return filled
-        if label.startswith("Survey"):
+        if label.startswith("Your instrument"):
             return [survey]
         return None
     st.file_uploader = uploader
@@ -68,6 +68,7 @@ def _page(root):
 
 def test_upload_to_download():
     at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
     at.session_state["m7_title"] = "Example data"
     at.session_state["m7_authors"] = "Libarkin, Julie C.; 0000-0003-2741-2737"
     at.session_state["m7_pasted"] = ("1. I often feel a sense of oneness with the natural world around me.\n"
@@ -81,6 +82,7 @@ def test_upload_to_download():
 
 def test_linking_an_instrument_gives_its_item_names():
     at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
     at.session_state["m7_title"] = "Example data"
     at.session_state["m7_authors"] = "Libarkin, Julie C."
     at.session_state["m7_instrument_Construct 1"] = "math-sense-of-belonging"  # the CN items, named in the template
@@ -93,6 +95,7 @@ def test_linking_an_instrument_gives_its_item_names():
 
 def test_contribute_the_instrument():
     at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
     at.session_state["m7_title"] = "Example data"
     at.session_state["m7_authors"] = "Libarkin, Julie C."
     at.session_state["m7_contribute"] = True
@@ -106,6 +109,7 @@ def test_contribute_the_instrument():
 
 def test_groups_come_from_the_survey_and_can_be_renamed():
     at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
     at.session_state["m7_title"] = "Example data"
     at.session_state["m7_authors"] = "Libarkin, Julie C."
     at.session_state["m7_sources"] = "10.1016/j.jenvp.2004.10.001\nnot a doi"
@@ -118,6 +122,7 @@ def test_groups_come_from_the_survey_and_can_be_renamed():
 
 def test_move_a_column_to_another_group():
     at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
     at.session_state["m7_title"] = "Example data"
     at.session_state["m7_authors"] = "Libarkin, Julie C."
     at.run()
@@ -138,9 +143,84 @@ def test_move_a_column_to_another_group():
 
 def test_pauses_until_the_measures_template_is_uploaded():
     at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
     at.session_state["_no_template"] = True
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    assert any("Fill in the measures template to continue" in i.value for i in at.info)
+    assert any("Describe your measures to continue" in i.value for i in at.info)
     assert not any(h.value.startswith("Step 3") for h in at.header)
-    assert any(b.label.startswith("⬇️ Download your measures template") for b in at.get("download_button"))
+    assert any(b.label.startswith("⬇️ Download the measures template") for b in at.get("download_button"))
+
+
+def _guided_page(root, answered):
+    import sys
+    from pathlib import Path
+
+    import streamlit as st
+
+    sys.path.insert(0, root)
+    from oem.app.pages import published_data
+
+    fixtures = Path(root) / "tests" / "fixtures"
+
+    class Upload:
+        def __init__(self, name, data):
+            self.name, self.data = name, data
+
+        def getvalue(self):
+            return self.data
+
+    def uploader(label, **kw):
+        if label.startswith("Data"):
+            return Upload("export.csv", (fixtures / "ice-cream-qualtrics.csv").read_bytes())
+        if label.startswith("Your instrument"):
+            return [Upload("ice-cream.qsf", (fixtures / "ice-cream.qsf").read_bytes())]
+        if label.startswith("Continue from saved answers") and answered == "restore":
+            sys.path.insert(0, root + "/tests")
+            from test_guided import answers
+
+            from oem import guided
+            return Upload("HuMeta-answers.json", guided.answers_json(answers(), {}, "survey", {}, "", []))
+        return None
+
+    original = st.file_uploader
+    st.file_uploader = uploader
+    if answered is True and "m7_answers" not in st.session_state:
+        sys.path.insert(0, root + "/tests")
+        from test_guided import answers
+        st.session_state["m7_answers"] = answers()
+    try:
+        published_data.render(signed_in=False, publish_disabled=True, publish_hint="Sign in to send.")
+    finally:
+        st.file_uploader = original
+
+
+def test_guided_questions_pause_until_answered():
+    at = AppTest.from_function(_guided_page, args=(ROOT, False), default_timeout=60)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("found 3 group(s)" in m.value for m in at.markdown)
+    assert any("Describe your measures to continue" in i.value for i in at.info)
+    assert not any(h.value.startswith("Step 3") for h in at.header)
+
+
+def test_guided_questions_answered_continue():
+    at = AppTest.from_function(_guided_page, args=(ROOT, True), default_timeout=60)
+    at.session_state["m7_title"] = "Ice cream"
+    at.session_state["m7_authors"] = "Example, R."
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any(h.value.startswith("Step 3") for h in at.header)
+    assert any("Love for ice cream" in m.value for m in at.markdown)
+    assert any(b.label.startswith("⬇️ Save these answers") for b in at.get("download_button"))
+
+
+def test_guided_questions_restored_from_saved_answers():
+    at = AppTest.from_function(_guided_page, args=(ROOT, "restore"), default_timeout=60)
+    at.session_state["m7_title"] = "Ice cream"
+    at.session_state["m7_authors"] = "Example, R."
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("All 11 question column(s)" in m.value for m in at.success)
+    assert any(h.value.startswith("Step 3") for h in at.header)
+    assert any(b.label.startswith("💾 Save my answers so far") for b in at.get("download_button"))
