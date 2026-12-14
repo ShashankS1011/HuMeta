@@ -10,6 +10,7 @@ every column; you check it; you download files to deposit with the data.
 | What | Needed? | Details |
 |---|---|---|
 | **Your data file** | Required | CSV or Excel (.xlsx). One row per participant (or per unit, such as a drawing or a school), with the column names in the first row. An Excel file can have several sheets; you choose the one to describe. Summary rows (totals, percentages) are spotted and left out of the counts. |
+| **The survey, interview protocol, or other instrument** | Strongly recommended | What participants saw or were asked: the questionnaire (PDF or Word, e.g. a Qualtrics or Google Forms export), interview or observation protocol, or coding scheme. HuMeta reads the questions and answer options from it, so it knows which columns answer the same question (such as a "Why do you do these activities?" list) and records the wording exactly. |
 | **The paper or report** | Recommended | A PDF of the article, preprint, draft, thesis, or report, or the survey itself, published or not. HuMeta looks in it for the wording of your survey items, the DOIs of the scales they came from, the article's DOI (if published), the sample size, and the ethics review. Scanned PDF, or no PDF? Paste the table of items instead. |
 | **A few facts** | Required | Title, authors (ORCID iDs optional), year, DOIs for the paper and dataset (only if they have them), who took part, and how ethics review, consent and sharing were handled. HuMeta fills in what it can from the paper. |
 
@@ -28,7 +29,7 @@ anywhere.
 | Sums, totals, scores | "Derived scores", with a note to say how each was calculated |
 | Free text | Marked as an indirect identifier: review before sharing |
 
-You then **check every row** in a table: rename variables, fix labels, group
+You first **check the groups**: one row per group of columns (for example, columns E–S, the options for "Why do you do these activities?"), where you give the group a clear name and the question participants were asked; every column in it gets both. Then you **check every row** in a table: rename variables, fix labels, group
 columns into the constructs your paper uses, add item wording and the source
 scale, and untick columns you won't share. You also define each construct and link it to the HuMeta Library:
 
@@ -56,6 +57,12 @@ metadata is shared:
 * Optionally, download a copy of your data with only the included columns,
   renamed to the HuMeta names (made in your session, nothing kept). Sharing
   that copy makes the files match too, not just the metadata.
+
+**Published instruments not in the Library** are linked by their DOI: choose
+"No, or not in the Library", then give the instrument's DOI and name. Studies
+that give the same DOI are linked (keyword `humeta:instrument-doi:...`), in
+Module 6 and on the Library website, even before the instrument is added. When
+it is added, its Library record takes over the link automatically.
 
 Each link becomes a keyword for your deposit (`humeta:construct:...`,
 `humeta:instrument:...`), which is how the HuMeta Library and Module 6 find
@@ -133,3 +140,28 @@ Rules, not AI: column types come from the values, names from the headers
 paper, and standard variables from the HuMeta Library. Code: `oem/published.py`
 (engine) and `oem/app/pages/published_data.py` (page); tests in
 `tests/test_published.py`.
+
+## Adding your instrument to the HuMeta Library
+
+Step 6b, optional. Share the survey, interview protocol, or coding scheme you
+used, so others can find, reuse, and cite it, and so studies that use it get
+the same metadata.
+
+* Choose its kind from the same list as Module 1 (survey, interview,
+  observation, ...).
+* For each section, say who wrote it. **Your team's sections** are added with
+  their wording, licensed **CC BY 4.0**. **Sections from published
+  instruments** are recorded as links to those instruments (which instrument,
+  which items), never copied. That is how studies that used the same published
+  instrument are linked. A published instrument that isn't in the Library yet
+  is named so maintainers can add it. **Adapted sections** carry the adapted
+  wording and what they came from, for maintainers to check.
+* Contact details (emails, phone numbers) in the wording stop the contribution
+  until they're removed.
+* Maintainers review it with a draft Library record. Then deposit the
+  instrument file in the HuMeta Instrument Library collection on Knowledge
+  Commons for a DOI.
+
+Published items are also found by their wording: if your items match a
+Library instrument's items word for word, Step 4 links the group to that
+instrument and fills in the item numbers for you.

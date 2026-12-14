@@ -41,7 +41,16 @@ def _page(root):
     buf = io.StringIO()
     csv.writer(buf).writerows([header] + rows)
     original = st.file_uploader
-    st.file_uploader = lambda label, **kw: Upload(buf.getvalue().encode()) if label.startswith("Data") else None
+    survey = Upload(b"Q2. What did you draw? Select all that apply.\nRiver\nPlants\n")
+    survey.name = "survey.txt"
+
+    def uploader(label, **kw):
+        if label.startswith("Data"):
+            return Upload(buf.getvalue().encode())
+        if label.startswith("Survey"):
+            return [survey]
+        return None
+    st.file_uploader = uploader
     try:
         published_data.render(signed_in=False, publish_disabled=True, publish_hint="Sign in to send.")
     finally:
@@ -71,3 +80,28 @@ def test_linking_an_instrument_gives_its_item_names():
     names = [str(x) for df in at.dataframe for x in df.value.get("humeta_variable", [])]
     assert "sbm_q01" in names and "sbm_q02" in names, names
     assert any(b.label.startswith("⬇️ Data with HuMeta column names") for b in at.get("download_button"))
+
+
+def test_contribute_the_instrument():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_title"] = "Example data"
+    at.session_state["m7_authors"] = "Libarkin, Julie C."
+    at.session_state["m7_contribute"] = True
+    at.session_state["m7_ci_name"] = "Campus Outdoors Survey"
+    at.session_state["m7_ci_desc"] = "What students draw and why they go outdoors."
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("team-written item(s) under CC BY 4.0" in c.value for c in at.caption)
+
+
+
+def test_groups_come_from_the_survey_and_can_be_renamed():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_title"] = "Example data"
+    at.session_state["m7_authors"] = "Libarkin, Julie C."
+    at.session_state["m7_sources"] = "10.1016/j.jenvp.2004.10.001\nnot a doi"
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("Not a DOI" in w.value for w in at.warning)
+    names = [str(x) for df in at.dataframe for x in df.value.get("construct", [])]
+    assert "Q2. What did you draw" in names, names

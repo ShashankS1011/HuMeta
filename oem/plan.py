@@ -746,6 +746,10 @@ def profile_constructs(plan: dict) -> list[dict]:
     return list(out.values())
 
 
+#: DataCite relation from a study or dataset to an instrument that collected its data
+INSTRUMENT_RELATION = "IsCollectedBy"
+
+
 def published_dois(plan: dict) -> list[dict]:
     """The published instruments (not in the library) in the plan that have a DOI: name and DOI, once each."""
     out: dict[str, dict] = {}
@@ -758,16 +762,18 @@ def published_dois(plan: dict) -> list[dict]:
 def merge_related_dois(existing: list[dict] | None, plan: dict) -> tuple[list[dict], int]:
     """Add the DOIs of the plan's published instruments to a study profile's related works (``resource.related``).
 
-    Each is added as a DOI the study References, as the original publications of library instruments are in
-    the DataCite export. DOIs already listed are left as they are. Returns the merged list and how many were added.
+    Each is added with the DataCite relation IsCollectedBy (the data were collected by that instrument), which is
+    how HuMeta links studies that used the same published instrument when it isn't in the Library (keyword
+    ``humeta:instrument-doi:<doi>``). Entries already listed are left as they are. Returns the merged list and how
+    many were added.
     """
     merged = [dict(r) for r in existing or []]
-    listed = {(r.get("identifier") or "").lower() for r in merged if r.get("identifier_type") == "DOI"}
+    listed = {((r.get("identifier") or "").lower(), r.get("relation")) for r in merged if r.get("identifier_type") == "DOI"}
     added = 0
     for p in published_dois(plan):
-        if p["doi"].lower() not in listed:
-            merged.append({"identifier": p["doi"], "identifier_type": "DOI", "relation": "References"})
-            listed.add(p["doi"].lower())
+        if (p["doi"].lower(), INSTRUMENT_RELATION) not in listed:
+            merged.append({"identifier": p["doi"], "identifier_type": "DOI", "relation": INSTRUMENT_RELATION})
+            listed.add((p["doi"].lower(), INSTRUMENT_RELATION))
             added += 1
     return merged, added
 

@@ -140,5 +140,5 @@ def test_published_instrument_dois_go_to_related_works(lib):
     existing = [{"identifier": "10.1/x", "identifier_type": "DOI", "relation": "IsSupplementTo"}]
     merged, added = P.merge_related_dois(existing, plan)
     assert added == 1 and merged[0] == existing[0]
-    assert merged[1] == {"identifier": "10.1002/TEA.21234", "identifier_type": "DOI", "relation": "References"}
+    assert merged[1] == {"identifier": "10.1002/TEA.21234", "identifier_type": "DOI", "relation": "IsCollectedBy"}
     assert P.merge_related_dois(merged, plan) == (merged, 0)

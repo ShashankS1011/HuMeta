@@ -47,6 +47,10 @@
         "other"
       ]
     },
+    "data_collection_method": {
+      "type": "string",
+      "description": "How the instrument collects data, from the HuMeta profile's data_collection_method vocabulary: the same list as the HuMeta Portal's Module 1 (survey, assessment, interview, focus_group, observation, ethnography, diaries, recording, visual_methods, artifacts, ...)."
+    },
     "participants": {
       "type": "array",
       "minItems": 1,

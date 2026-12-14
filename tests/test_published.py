@@ -323,3 +323,74 @@ def test_other_is_named_by_the_linked_constructs_code(lib):
     s["shared_constructs"] = {"Belonging": "sense_of_belonging"}
     other = next(r for r in P.standardize(rows, s, lib) if r["original"] == "Other")
     assert other["name"] == "other_sense_of_belonging"
+
+
+SURVEY = """Outdoor survey
+Q3. How much time do you spend outside each week?
+Q4. Why do you do these activities? Select all that apply.
+To Relax
+To Keep Fit and Healthy
+To have fun
+Other (please specify)
+Q5. What is your gender?
+Male  Female  Transgender  Other
+"""
+
+
+def test_checklist_questions_come_from_the_survey(lib):
+    assert P.group_question(SURVEY, ["To Relax", "To Keep Fit and Healthy", "To have fun", "Other"]) == \
+        "Q4. Why do you do these activities?"
+    header = ["ID", "To Relax", "To Keep Fit and Healthy", "To have fun", "Other", "Male", "Female"]
+    rows = [[str(i)] + ["1" if (i + j) % 2 else "" for j in range(6)] for i in range(1, 8)]
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    s = {r["original"]: r for r in P.suggest(P.read_table("d.csv", buf.getvalue().encode())["data"], SURVEY, lib)}
+    assert s["To Relax"]["construct"] == "Q4. Why do you do these activities"
+    assert s["To Relax"]["item_text"] == "Q4. Why do you do these activities? [To Relax]"
+    assert s["Male"]["construct"] == "Gender" and s["Male"]["group_question"] == "Q5. What is your gender?"
+    groups = P.group_summary(list(s.values()))
+    assert groups[0]["columns"] == "B–E" and groups[0]["count"] == 4
+    renamed = P.apply_groups(list(s.values()), {groups[0]["group"]: {"name": "Outdoor motivations",
+                                                                     "question": "Why do you do these activities?"}})
+    r = next(x for x in renamed if x["original"] == "To have fun")
+    assert r["construct"] == "Outdoor motivations" and r["item_text"] == "Why do you do these activities? [To have fun]"
+    other = next(x for x in P.standardize(renamed, study(), lib) if x["original"] == "Other")
+    assert other["name"] == "other_outdoor_motivations"
+
+
+def test_reads_word_and_text_instruments():
+    from io import BytesIO
+    from zipfile import ZipFile
+    buf = BytesIO()
+    with ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", '<w:document><w:body><w:p><w:r><w:t>Why do you go outside?</w:t></w:r></w:p>'
+                                        '<w:p><w:r><w:t>To relax &amp; unwind</w:t></w:r></w:p></w:body></w:document>')
+    assert P.document_text("survey.docx", buf.getvalue()).split("\n")[:2] == ["Why do you go outside?", "To relax & unwind"]
+    assert P.document_text("protocol.txt", b"Q1. Tell me about...") == "Q1. Tell me about..."
+
+
+def test_published_instruments_not_in_the_library_link_studies_by_doi(lib):
+    """Two studies used the Nature Relatedness Scale, which isn't in the Library: its DOI links them."""
+    from oem import datasets
+    records = []
+    for header in ("NR_13.AffectEnvir", "NR_99.Other"):  # different headers, same instrument
+        df = table().rename(columns={"NR_3.Wildlife": header})
+        rows = P.suggest(df, PAPER, lib)
+        for r in rows:
+            if r["original"] == header:
+                r["construct"] = "Nature relatedness"
+        s = study()
+        s["instrument_dois"] = {"Nature relatedness": {"doi": "https://doi.org/10.1177/0013916508318748",
+                                                       "name": "Nature Relatedness Scale"}}
+        files = P.build_package(rows, s, lib)
+        records.append(json.loads(files["humeta.json"]))
+        assert "humeta:instrument-doi:10.1177/0013916508318748" in files["START-HERE.md"].decode()
+    assert {"identifier": "10.1177/0013916508318748", "identifier_type": "DOI", "relation": "IsCollectedBy"} in \
+        records[0]["resource"]["related"]
+    from oem import catalog
+    rows = catalog.read_metadata_csv(files["data-dictionary.csv"].decode())
+    nr = next(r for r in rows if r["column"] == "NR_99.Other")
+    assert nr["instrument_doi"] == "10.1177/0013916508318748" and nr["instrument_name"] == "Nature Relatedness Scale"
+    index = {"datasets": [{"id": "other", "title": "B", "instrument_dois": ["10.1177/0013916508318748"]}]}
+    match = datasets.related(index, records[0])
+    assert match and "published instrument (by DOI)" in match[0].reasons[0]

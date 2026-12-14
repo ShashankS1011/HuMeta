@@ -145,7 +145,7 @@ def to_datacite_json(lib: Library, instrument_id: str, profile=None) -> dict:
                                  [d for d in inst.get("disciplines", []) if p.term("discipline", d)])
     for field, vocab_id, scheme in INSTRUMENT_SUBJECTS:
         subjects += P.vocab_subjects(p, vocab_id, scheme, inst.get(field, []))
-    method = DATA_COLLECTION_METHOD.get(inst.get("instrument_type"))
+    method = inst.get("data_collection_method") or DATA_COLLECTION_METHOD.get(inst.get("instrument_type"))
     if method:
         subjects += P.vocab_subjects(p, "data_collection_method", "HuMeta Data Collection Methods", [method])
     subjects += P.vocab_subjects(p, "measurement_evidence", "HuMeta Measurement Evidence",

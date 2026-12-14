@@ -354,10 +354,11 @@ value_propositions = [
 
 ALLOWED_PR_FOLDERS = ("suggestions/frameworks/", "suggestions/instruments/", "suggestions/corrections/",
                       "suggestions/analyses/", "suggestions/additions/",
+                      "suggestions/contributed-instruments/",
                       "published/study_summaries/")
 #: Folders that live in the HuMeta Instrument Library's repository rather than this one
 LIBRARY_PR_FOLDERS = ("suggestions/frameworks/", "suggestions/instruments/", "suggestions/corrections/",
-                      "suggestions/additions/")
+                      "suggestions/additions/", "suggestions/contributed-instruments/")
 
 
 LICENSE_GUIDE_URL = "https://creativecommons.org/share-your-work/cclicenses/"
