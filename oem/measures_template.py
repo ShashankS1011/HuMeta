@@ -34,6 +34,10 @@ MEASURED_KINDS = {"Item", "Code", "Rubric criterion", "Open response"}
 OPTION_KINDS = {"Item", "Code", "Rubric criterion"}
 DERIVED_KINDS = {"Score", "Theme"}
 MEASURES_SHEET, ITEMS_SHEET = "Measures", "Items"
+#: HuMeta's groups that are demographics, not measures (named by oem.published.GROUPS)
+DEMOGRAPHIC_GROUPS = {"Gender", "Race and ethnicity", "College or major", "Language", "Year in school"}
+NOT_MEASURES = DEMOGRAPHIC_GROUPS | {"Standard variable", "Derived scores", "Other measures", "Free-text answers", ""}
+PLACEHOLDER = "✏️ Name this measure"
 MEASURE_HEAD = ["Construct", "Construct definition (one sentence)", "Measure", "Kind of measure",
                 "Reference (DOI, citation, or THIS STUDY)"]
 ITEM_HEAD = ["Column", "Header in your data", "Measure", "Construct (fills in)", "What is this column?",
@@ -76,6 +80,9 @@ HELP = [
      "• Participant ID, Demographic, Other, or Leave out (not shared): no measure needed."),
     ("", ""),
     ("Tips",
+     "Rows starting ✏️ Name this measure are columns HuMeta thinks belong together: give the measure its real name "
+     "and its construct (the Items sheet follows). Gender, race and ethnicity, and similar columns are Demographics, "
+     "not measures. "
      "HuMeta filled in what it could from your column names and any document you uploaded: correct it. Response "
      "options show the values found in your data (e.g. 1 = ; 2 = ; 3 = ; 4 =): add the labels. Copy a filled "
      "Response options cell down to items that share it. Save as .xlsx and upload it to Module 7."),
@@ -121,14 +128,20 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
     labels = {mid: label for mid, label in METHODS}
     doc_measures = doc.get("measures") or {}
     measures = list(doc_measures)
-    for r in rows:
-        g = r.get("construct") or ""
-        if r.get("include") and g and g not in ("Standard variable", "Derived scores", "Other measures") \
-                and g not in measures:
-            measures.append(g)
+    # HuMeta's own groups of columns become placeholder measures, plainly marked for the researcher to name
+    placeholder: dict[str, str] = {}
+    for g in dict.fromkeys(r.get("construct") or "" for r in rows if r.get("include")):
+        if g in NOT_MEASURES or g in doc_measures:
+            continue
+        members = [r for r in rows if r.get("construct") == g and r.get("include")]
+        span = members[0]["column"] + (f"–{members[-1]['column']}" if len(members) > 1 else "")
+        ends = members[0]["original"] + (f" … {members[-1]['original']}" if len(members) > 1 else "")
+        placeholder[g] = f"{PLACEHOLDER} (columns {span}: {ends})"[:120]
+        measures.append(g)
 
     ms = wb.create_sheet(MEASURES_SHEET)
     ms.append(MEASURE_HEAD)
+    measure_row: dict[str, int] = {}
     for g in measures:
         dm = doc_measures.get(g) or {}
         members = [r for r in rows if r.get("construct") == g]
@@ -138,7 +151,10 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
         if not method and members and members[0].get("kind") == "binary" and not members[0].get("group_question"):
             method = "visual_methods"
         reference = dm.get("reference") or next((r.get("source") for r in members if r.get("source")), "")
-        ms.append([construct, definition, g, labels.get(method, ""), reference])  # the researcher decides blanks
+        if g in placeholder:  # HuMeta's guess: the researcher names the measure and its construct
+            construct = ""
+        ms.append([construct, definition, placeholder.get(g, g), labels.get(method, ""), reference])
+        measure_row[g] = ms.max_row
 
     its = wb.create_sheet(ITEMS_SHEET)
     its.append(ITEM_HEAD)
@@ -146,7 +162,7 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
         hit = r.get("_doc")
         kind = hit["kind"] if hit else (
             "Participant ID" if r.get("standard") == "participant_id" else
-            "Demographic" if r.get("standard") else
+            "Demographic" if r.get("standard") or r.get("construct") in DEMOGRAPHIC_GROUPS else
             "Leave out" if not r.get("include") else
             "Score" if r.get("construct") == "Derived scores" else
             "Open response" if r.get("kind") == "text" else
@@ -157,7 +173,9 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
         wording = re.sub(r"\s*\[[^\]]*\]$", "", r.get("item_text") or "") if kind in ("Item", "Code") else ""
         options = (hit or {}).get("options") or (_options_text(r, observed.get(r["original"])) if kind in OPTION_KINDS
                                                  else "")
-        its.append([r["column"], r["original"], r["construct"] if measured and r["construct"] in measures else "",
+        # a formula pointing at the measure's row, so renaming the measure renames it here too
+        measure = f"={MEASURES_SHEET}!$C${measure_row[r['construct']]}" if measured and r["construct"] in measure_row else ""
+        its.append([r["column"], r["original"], measure,
                     f'=IFERROR(INDEX({MEASURES_SHEET}!$A:$A,MATCH(C{i},{MEASURES_SHEET}!$C:$C,0)),"")',
                     kind, number, wording, options, ""])
         its.cell(row=i, column=4).fill = auto
@@ -260,6 +278,7 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
     from openpyxl import load_workbook
     try:
         wb = load_workbook(io.BytesIO(data), data_only=True)
+        formulas = load_workbook(io.BytesIO(data))
     except Exception:  # noqa: BLE001 - shown as a problem
         return {}, ["HuMeta couldn't open that file. Upload the template as an Excel (.xlsx) file."]
     missing = [n for n in (MEASURES_SHEET, ITEMS_SHEET) if n not in wb.sheetnames]
@@ -280,6 +299,9 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
                           "method": METHOD_BY_LABEL.get(method_text.lower(), "") if method_text else "",
                           "reference": reference, "options": ""}
         where = f"Measures: '{name}'"
+        if name.startswith(PLACEHOLDER):
+            problems.append(f"{where}: give this measure its name (what you used, e.g. Connectedness to Nature Scale or "
+                            "Drawing codes). Its items on the Items sheet follow the new name automatically.")
         if not construct:
             problems.append(f"{where}: say which construct it measures.")
         if not reference:
@@ -292,7 +314,17 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
         if construct and not definition:
             problems.append(f"Measures: give the construct '{construct}' a one-sentence definition.")
     columns = []
-    for column, header, measure, _construct, kind, number, wording, options, calculation in rows(ITEMS_SHEET, 9):
+    # a measure cell that still holds HuMeta's formula (=Measures!$C$5) and no saved value: look the name up
+    measure_names = {i: _cell(r[2]) for i, r in enumerate(wb[MEASURES_SHEET].iter_rows(values_only=True), start=1)}
+    item_rows = [r for r in formulas[ITEMS_SHEET].iter_rows(min_row=2) if any(_cell(c.value) for c in r)]
+    resolved = []
+    for got, raw in zip(rows(ITEMS_SHEET, 9), item_rows):
+        f = _cell(raw[2].value) if len(raw) > 2 else ""
+        m = re.fullmatch(rf"={MEASURES_SHEET}!\$?C\$?(\d+)", f)
+        if m and not got[2]:
+            got[2] = measure_names.get(int(m.group(1)), "")
+        resolved.append(got)
+    for column, header, measure, _construct, kind, number, wording, options, calculation in resolved:
         c = {"column": column, "header": header, "kind": kind or "Item", "measure": measure, "number": number,
              "wording": wording, "options": options, "calculation": calculation}
         columns.append(c)
@@ -302,9 +334,9 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
             continue
         what = c["kind"].lower()
         if c["kind"] in MEASURED_KINDS:
-            if not measure:
+            if not measure and c["kind"] != "Open response":  # an open question may stand on its own
                 problems.append(f"{where}: pick its measure.")
-            elif measure not in measures:
+            elif measure and measure not in measures:
                 problems.append(f"{where}: measure '{measure}' isn't on the Measures sheet.")
             if not wording and c["kind"] != "Open response":
                 problems.append(f"{where}: give the {what}'s " + {"item": "wording", "code": "definition"}.get(
@@ -374,7 +406,7 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
                 r["include"] = False
             elif kind in MEASURED_KINDS:
                 m = measures.get(c["measure"]) or {}
-                r["construct"] = m.get("construct") or c["measure"]
+                r["construct"] = m.get("construct") or c["measure"] or "Open responses"
                 r["measure_kind"] = kind
                 r["item_text"] = (f"Code: {c['wording']}" if kind == "Code" and c["wording"] else
                                   f"Rubric criterion: {c['wording']}" if kind == "Rubric criterion" and c["wording"]

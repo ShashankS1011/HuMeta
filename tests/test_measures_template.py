@@ -34,7 +34,10 @@ def test_template_is_prefilled_from_the_data(lib):
     assert kinds["ID (leave blank if no survey)"] == "Participant ID" and kinds["Age"] == "Demographic"
     assert kinds["CN_1.Oneness"] == "Item" and kinds["Notes column"] == "Leave out" and kinds["River"] == "Code"
     one = next(c for c in items if c[1] == "CN_1.Oneness")
-    assert one[2] == "Scale items (CN)" and one[3].startswith("=IFERROR(INDEX(Measures!")  # construct fills in
+    assert one[2] == "=Measures!$C$2" and one[3].startswith("=IFERROR(INDEX(Measures!")  # both follow the Measures sheet
+    measures = [[c.value for c in r] for r in wb["Measures"].iter_rows(min_row=2)]
+    assert measures[0][2].startswith("✏️ Name this measure (columns B–C") and measures[0][0] is None
+    assert not any("Gender" == m[2] or "Free-text" in (m[2] or "") for m in measures)  # demographics aren't measures
     assert one[7] == "1 = ; 2 = ; 3 = ; 4 = "  # the values found, to label
     assert next(c for c in items if c[1] == "River")[7] == "0 = Absent; 1 = Present"
     assert "Construct  →  Measure  →  Items  →  Response options" in wb["Start here"]["B2"].value
@@ -43,7 +46,8 @@ def test_template_is_prefilled_from_the_data(lib):
 def test_an_unfilled_template_lists_what_is_missing(lib):
     rows = P.suggest(table(), "", lib)
     template, problems = MT.read_template(MT.make_template(rows))
-    assert any("one-sentence definition" in p for p in problems)
+    assert any("give this measure its name" in p for p in problems)
+    assert any("say which construct" in p for p in problems)
     assert any("give a reference" in p for p in problems)
     assert any("response options" in p for p in problems)
     assert MT.unlabelled_options("1 = ; 2 = Agree") == ["1"]
@@ -114,8 +118,11 @@ def test_reads_a_measures_table_from_word_and_fills_the_template(lib):
                                                          "Connectedness to Nature Scale", "Survey or questionnaire",
                                                          "10.1016/j.jenvp.2004.10.001"]
     items = {r[1].value: [x.value for x in r] for r in wb["Items"].iter_rows(min_row=2)}
-    assert items["CN_1.Oneness"][2] == "Connectedness to Nature Scale" and items["CN_1.Oneness"][4:6] == ["Item", "1"]
-    assert items["River"][2] == "Drawing codes" and items["River"][4] == "Code" and items["River"][6].startswith("River")
+    assert items["CN_1.Oneness"][2].startswith("=Measures!") and items["CN_1.Oneness"][4:6] == ["Item", "1"]
+    assert items["River"][4] == "Code" and items["River"][6].startswith("River")
+    template, _ = MT.read_template(MT.make_template(rows, doc=doc))
+    by = {c["header"]: c for c in template["columns"]}
+    assert by["CN_1.Oneness"]["measure"] == "Connectedness to Nature Scale" and by["River"]["measure"] == "Drawing codes"
     assert items["River"][7] == "0 = Absent; 1 = Present"
 
 

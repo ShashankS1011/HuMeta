@@ -12,8 +12,11 @@ def fill_template(data: bytes, *, reference: str = "10.1177/0013916508318748", d
     score."""
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(data))
-    first = True
+    first, n = True, 0
     for row in wb["Measures"].iter_rows(min_row=2):
+        if str(row[2].value or "").startswith("✏️"):  # name HuMeta's placeholder measures
+            n += 1
+            row[2].value, row[0].value = f"Measure {n}", row[0].value or f"Construct {n}"
         if row[2].value or row[0].value:
             row[1].value = row[1].value or f"What {row[0].value} means."
             row[3].value = row[3].value or "Survey or questionnaire"
