@@ -175,11 +175,17 @@ def _guided_page(root, answered):
             return Upload("export.csv", (fixtures / "ice-cream-qualtrics.csv").read_bytes())
         if label.startswith("Your instrument"):
             return [Upload("ice-cream.qsf", (fixtures / "ice-cream.qsf").read_bytes())]
+        if label.startswith("Continue from saved answers") and answered == "restore":
+            sys.path.insert(0, root + "/tests")
+            from test_guided import answers
+
+            from oem import guided
+            return Upload("HuMeta-answers.json", guided.answers_json(answers(), {}, "survey", {}, "", []))
         return None
 
     original = st.file_uploader
     st.file_uploader = uploader
-    if answered and "m7_answers" not in st.session_state:
+    if answered is True and "m7_answers" not in st.session_state:
         sys.path.insert(0, root + "/tests")
         from test_guided import answers
         st.session_state["m7_answers"] = answers()
@@ -193,7 +199,7 @@ def test_guided_questions_pause_until_answered():
     at = AppTest.from_function(_guided_page, args=(ROOT, False), default_timeout=60)
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    assert any("found 4 group(s)" in m.value for m in at.markdown)
+    assert any("found 3 group(s)" in m.value for m in at.markdown)
     assert any("Describe your measures to continue" in i.value for i in at.info)
     assert not any(h.value.startswith("Step 3") for h in at.header)
 
@@ -207,3 +213,14 @@ def test_guided_questions_answered_continue():
     assert any(h.value.startswith("Step 3") for h in at.header)
     assert any("Love for ice cream" in m.value for m in at.markdown)
     assert any(b.label.startswith("⬇️ Save these answers") for b in at.get("download_button"))
+
+
+def test_guided_questions_restored_from_saved_answers():
+    at = AppTest.from_function(_guided_page, args=(ROOT, "restore"), default_timeout=60)
+    at.session_state["m7_title"] = "Ice cream"
+    at.session_state["m7_authors"] = "Example, R."
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("All 11 question column(s)" in m.value for m in at.success)
+    assert any(h.value.startswith("Step 3") for h in at.header)
+    assert any(b.label.startswith("💾 Save my answers so far") for b in at.get("download_button"))

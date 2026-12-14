@@ -121,7 +121,7 @@ def options_text(choices: list[tuple]) -> str:
 
 # ------------------------------------------------------------------ the cards
 def build_cards(rows: list[dict], questions: list[dict] | None = None, question_text: dict | None = None,
-                observed: dict | None = None) -> tuple[list[dict], list[dict]]:
+                observed: dict | None = None, aliases: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(cards, leftovers). A card is a group of data columns that answer one measure's questions:
     {id, title, stem, block, kind, options, columns [{header, letter, text}]}. Leftovers are the other columns:
     {header, letter, kind, why}.
@@ -130,20 +130,40 @@ def build_cards(rows: list[dict], questions: list[dict] | None = None, question_
     one block that share their answer choices are one card. Without one, cards are HuMeta's own groups of columns
     (by header and values), with wording from the paper, survey, or a Qualtrics export's question row."""
     question_text, observed = question_text or {}, observed or {}
+    aliases = {k.lower(): v for k, v in (aliases or {}).items()}
     letter = {r["original"]: r["column"] for r in rows}
-    by_lower = {r["original"].lower(): r["original"] for r in rows}
+    # each expected column name -> the data columns that hold it (several when it was asked at several time points)
+    by_base: dict[str, list[str]] = {}
+    for r in rows:
+        base, tp = split_timepoint(r["original"])
+        by_base.setdefault(r["original"].lower(), []).append(r["original"])
+        if tp:
+            by_base.setdefault(base.lower(), []).append(r["original"])
     used: set[str] = set()
     cards: list[dict] = []
+    calculated: dict[str, str] = {}
+    # the participant ID, standard demographics (age, race and ethnicity, ...), and survey metadata aren't measures
+    not_questions = {r["original"] for r in rows if r.get("standard")} | {
+        r["original"] for r in rows if r["original"].strip().lower() in QUALTRICS_META | {"record_id": None}}
     if questions:
         pending: dict | None = None
         for q in questions:
-            cols = [(by_lower[c.lower()], t) for c, t in q["columns"] if c.lower() in by_lower]
+            found = []
+            for c, t in q["columns"]:
+                headers = by_base.get(c.lower()) or ([aliases[c.lower()]] if c.lower() in aliases else [])
+                found += [(h, t) for h in dict.fromkeys(headers) if h not in used and h not in not_questions]
+            cols = found
+            if q.get("type") == "calc":  # a calculated field (REDCap): a score, not a question
+                for h, _ in cols:
+                    calculated[h] = q.get("calculation", "")
+                continue
             if not cols:
                 continue
             kind = "Open response" if q["type"] == "TE" else "Item"
             card = {"id": q["id"], "title": q["text"][:90] or q["tag"], "stem": q["text"] if q["statements"] else "",
                     "block": q["block"], "kind": kind, "options": options_text(q["choices"]),
-                    "columns": [{"header": h, "letter": letter[h], "text": t} for h, t in cols]}
+                    "columns": [{"header": h, "letter": letter[h], "text": t, "timepoint": split_timepoint(h)[1]}
+                                for h, t in cols]}
             single = q["type"] == "MC" and not q["statements"]
             if single and pending and pending["block"] == q["block"] and pending["options"] == card["options"] \
                     and pending.get("_single"):
@@ -170,7 +190,7 @@ def build_cards(rows: list[dict], questions: list[dict] | None = None, question_
                 f"Columns {first['column']}–{members[-1]['column']}: {first['original']} … {members[-1]['original']}"
                 if len(members) > 1 else f"Column {first['column']}: {first['original']}"),
                 "stem": first.get("group_question", ""), "block": "", "kind": kind, "options": options,
-                "columns": [{"header": r["original"], "letter": r["column"],
+                "columns": [{"header": r["original"], "letter": r["column"], "timepoint": split_timepoint(r["original"])[1],
                              "text": question_text.get(r["original"]) or re.sub(r"\s*\[[^\]]*\]$", "", r.get("item_text") or "")}
                             for r in members]})
             used.update(r["original"] for r in members)
@@ -181,6 +201,10 @@ def build_cards(rows: list[dict], questions: list[dict] | None = None, question_
         if r["original"] in used:
             continue
         meta = QUALTRICS_META.get(r["original"].strip().lower())
+        if r["original"] in calculated:
+            leftovers.append({"header": r["original"], "letter": r["column"], "kind": "Score",
+                              "why": "calculated field", "calculation": calculated[r["original"]]})
+            continue
         kind, why = meta if meta else (
             ("Participant ID", "") if r.get("standard") == "participant_id" else
             ("Demographic", "") if r.get("standard") or r.get("construct") in MT.DEMOGRAPHIC_GROUPS else
@@ -227,7 +251,7 @@ def measure_name(card: dict, a: dict) -> str:
 
 
 def to_template(cards: list[dict], answers: dict[str, dict], leftovers: list[dict], leftover_answers: dict[str, str],
-                method: str) -> dict:
+                method: str, file_timepoint: str = "") -> dict:
     """The answers as a measures template ({constructs, measures, columns}), as :func:`MT.read_template` returns."""
     labels = dict(MT.METHODS)
     constructs: dict[str, str] = {}
@@ -251,15 +275,18 @@ def to_template(cards: list[dict], answers: dict[str, dict], leftovers: list[dic
                           "score_column": a.get("score_column", "")}
         if a.get("score_column"):
             scored[a["score_column"]] = (name, a.get("score", ""))
-        for n, col in enumerate(card["columns"], 1):
+        numbers: dict[str, int] = {}
+        for col in card["columns"]:
             if col["header"] not in keep:
                 moved_out.append(col)
                 continue
-            text = col["text"]
+            base = split_timepoint(col["header"])[0] if col.get("timepoint") else col["header"]
+            numbers.setdefault(base.lower(), len(numbers) + 1)  # the same item at each time point keeps its number
             columns.append({"column": col["letter"], "header": col["header"], "kind": a.get("kind", "Item"),
-                            "measure": name, "number": str(n), "wording": text or col["header"],
+                            "measure": name, "number": str(numbers[base.lower()]), "wording": col["text"] or base,
                             "options": a.get("options", "") if a.get("kind") in MT.OPTION_KINDS else "",
-                            "calculation": ""})
+                            "calculation": "", "timepoint": col.get("timepoint") or file_timepoint,
+                            "recode": (a.get("recode") or {}).get(col["header"]) if a.get("use_recode") else None})
     for x in leftovers + [{"header": c["header"], "letter": c["letter"], "kind": "Other"} for c in moved_out]:
         h = x["header"]
         if h in scored:
@@ -268,8 +295,9 @@ def to_template(cards: list[dict], answers: dict[str, dict], leftovers: list[dic
                             "wording": "", "options": "", "calculation": f"The measure score ({method_})."})
             continue
         kind = leftover_answers.get(h, x["kind"])
+        calc = x.get("calculation") or ("Calculated (see the README)." if kind in MT.DERIVED_KINDS else "")
         columns.append({"column": x["letter"], "header": h, "kind": kind, "measure": "", "number": "", "wording": "",
-                        "options": "", "calculation": "Calculated (see the README)." if kind in MT.DERIVED_KINDS else ""})
+                        "options": "", "calculation": calc if kind in MT.DERIVED_KINDS else "", "timepoint": ""})
     order = {c["header"]: i for i, c in enumerate(sorted(columns, key=lambda c: (_letter_n(c["column"]))))}
     columns.sort(key=lambda c: order[c["header"]])
     return {"constructs": constructs, "measures": measures, "columns": columns}
@@ -299,6 +327,7 @@ def template_workbook(template: dict, rows: list[dict], observed: dict | None = 
         if c:
             row[1].value, row[3].value, row[5].value = c["kind"], c["measure"], c["number"]
             row[6].value, row[7].value, row[8].value = c["wording"], c["options"], c["calculation"]
+            row[9].value = c.get("timepoint") or None
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
@@ -337,3 +366,213 @@ def summary_markdown(template: dict) -> str:
 
 def slug(text: str) -> str:
     return naming.slugify(text, 40) or "x"
+
+
+# ------------------------------------------------------------------ repeated measures (time points)
+#: A time point at the start or end of a column name: LICS_1_pre, LICS_1_T2, W1_LICS_1, LICS_1_post
+TIMEPOINT = re.compile(r"(?:^(?P<pre>pre|post|mid|fu|followup|baseline|t\d|w\d|wave\d|time\d)[_.\s-]+)|"
+                       r"(?:[_.\s-]+(?P<post>pre|post|mid|fu|followup|baseline|t\d|w\d|wave\d|time\d)$)", re.I)
+TIMEPOINT_NAMES = {"baseline": "pre", "followup": "fu", "w1": "t1", "w2": "t2", "w3": "t3", "w4": "t4", "w5": "t5",
+                   "w6": "t6", "wave1": "t1", "wave2": "t2", "wave3": "t3", "wave4": "t4", "time1": "t1", "time2": "t2",
+                   "time3": "t3", "time4": "t4"}
+
+
+def split_timepoint(header: str) -> tuple[str, str]:
+    """('LICS_1', 'pre') from 'LICS_1_pre'; (header, '') when the name has no time point."""
+    m = TIMEPOINT.search(header or "")
+    if not m:
+        return header, ""
+    tp = (m.group("pre") or m.group("post")).lower()
+    base = (header[:m.start()] + header[m.end():]).strip("_. -")
+    return base, TIMEPOINT_NAMES.get(tp, tp)
+
+
+def timepoints_found(rows: list[dict]) -> dict[str, list[str]]:
+    """Time point -> columns, when at least two time points share the same base names."""
+    by_tp: dict[str, set[str]] = {}
+    for r in rows:
+        base, tp = split_timepoint(r["original"])
+        if tp:
+            by_tp.setdefault(tp, set()).add(base.lower())
+    shared = [tp for tp, bases in by_tp.items() if any(bases & other for t2, other in by_tp.items() if t2 != tp)]
+    return {tp: sorted(r["original"] for r in rows if split_timepoint(r["original"])[1] == tp) for tp in shared}
+
+
+# ------------------------------------------------------------------ REDCap data dictionaries
+REDCAP_HEADER = "variable / field name"
+
+
+def is_redcap(data: bytes) -> bool:
+    return REDCAP_HEADER in data[:400].decode("utf-8-sig", errors="replace").lower()
+
+
+def read_redcap(data: bytes) -> list[dict]:
+    """The fields in a REDCap data dictionary (.csv), as questions like :func:`read_qsf` returns.
+
+    Radio, dropdown, yes/no, and true/false fields with the same choices in one section become one group; checkboxes
+    are one question with a column per choice (field___code); calculated fields are kept as scores with their formula;
+    descriptive fields are skipped."""
+    import csv as _csv
+    rows = list(_csv.DictReader(io_text(data)))
+    if not rows or REDCAP_HEADER not in {k.strip().lower() for k in rows[0]}:
+        raise ValueError("That isn't a REDCap data dictionary (its first column should be 'Variable / Field Name').")
+    get = lambda r, name: next((v for k, v in r.items() if k and k.strip().lower().startswith(name)), "") or ""  # noqa: E731
+    out, section = [], ""
+    for r in rows:
+        var, ftype = get(r, "variable").strip(), get(r, "field type").strip().lower()
+        label, choices = _clean(get(r, "field label")), get(r, "choices")
+        section = _clean(get(r, "section header")) or section
+        block = section or get(r, "form name")
+        if not var or ftype == "descriptive":
+            continue
+        q = {"id": var, "tag": var, "type": "MC", "selector": "", "text": label, "block": block, "choices": [],
+             "statements": [], "columns": [(var, label)]}
+        if ftype in ("radio", "dropdown"):
+            q["choices"] = _redcap_choices(choices)
+        elif ftype == "yesno":
+            q["choices"] = [(1, "Yes"), (0, "No")]
+        elif ftype == "truefalse":
+            q["choices"] = [(1, "True"), (0, "False")]
+        elif ftype == "checkbox":
+            pairs = _redcap_choices(choices)
+            q.update(selector="MAVR", choices=[(0, "Not selected"), (1, "Selected")],
+                     statements=[(str(c), lab) for c, lab in pairs],
+                     columns=[(f"{var}___{str(c).lower()}", f"{label} [{lab}]") for c, lab in pairs])
+        elif ftype == "calc":
+            q.update(type="calc", calculation=choices.strip())
+        elif ftype == "slider":
+            q.update(type="Slider")
+        else:  # text, notes, file
+            q.update(type="TE")
+        out.append(q)
+    return out
+
+
+def io_text(data: bytes):
+    import io as _io
+    return _io.StringIO(data.decode("utf-8-sig", errors="replace"))
+
+
+def _redcap_choices(text: str) -> list[tuple]:
+    out = []
+    for part in (text or "").split("|"):
+        if "," in part:
+            code, label = part.split(",", 1)
+            code = code.strip()
+            out.append((int(code) if code.lstrip("-").isdigit() else code, _clean(label)))
+    return out
+
+
+# ------------------------------------------------------------------ what matched
+def match_report(rows: list[dict], questions: list[dict], aliases: dict[str, str] | None = None) -> dict:
+    """How the instrument's questions matched the data: {matched, expected, missing [(column, text)]}."""
+    aliases = {k.lower(): v for k, v in (aliases or {}).items()}
+    bases = {split_timepoint(r["original"])[0].lower() for r in rows} | {r["original"].lower() for r in rows}
+    expected = [(c, t) for q in questions or [] if q.get("type") != "calc" for c, t in q["columns"]]
+    missing = [(c, t) for c, t in expected if c.lower() not in bases and c.lower() not in aliases]
+    return {"matched": len(expected) - len(missing), "expected": len(expected), "missing": missing}
+
+
+# ------------------------------------------------------------------ do the answers fit the data?
+def value_check(card: dict, a: dict, observed: dict) -> tuple[list[str], dict[str, dict[str, int]]]:
+    """(warnings, recode) for one group: data values that aren't among the answer choices, and, when the data hold the
+    choices' labels (e.g. a Qualtrics export with 'choice text'), the label -> code translation for each column."""
+    points = MT.parse_options(a.get("options") or "")
+    if not points or a.get("kind") not in MT.OPTION_KINDS:
+        return [], {}
+    codes = {str(c) for c, _ in points}
+    labels = {lab.strip().lower(): c for c, lab in points}
+    warnings, recode, unexpected = [], {}, {}
+    for header in a.get("keep") or []:
+        values = [v for v in observed.get(header) or [] if str(v).strip() != ""]
+        num = lambda v: re.sub(r"\.0+$", "", str(v).strip())  # noqa: E731
+        texts = [v for v in values if not re.fullmatch(r"-?\d+(\.0+)?", str(v).strip())]
+        if texts and all(str(v).strip().lower() in labels for v in texts):
+            recode[header] = {str(v): labels[str(v).strip().lower()] for v in texts}
+            continue
+        if card.get("kind") != "Open response" and a.get("kind") in ("Item", "Rubric criterion") or a.get("kind") == "Code":
+            odd = sorted({num(v) for v in values if num(v) not in codes and str(v).strip().lower() not in labels})
+            if odd and not (set(codes) == {"0", "1"} and set(odd) <= {""}):
+                unexpected[header] = odd
+    if recode:
+        warnings.append(f"Your data hold the answer text (e.g. “{next(iter(next(iter(recode.values()))))}”) rather than "
+                        "codes, in " + ", ".join(f"`{h}`" for h in list(recode)[:5]) + (" …" if len(recode) > 5 else "")
+                        + ". HuMeta can describe them with these codes, and use the codes in the copy of your data "
+                        "with HuMeta names. (In Qualtrics, export with **Use numeric values** to get codes directly.)")
+    if unexpected:
+        sample = "; ".join(f"`{h}`: {', '.join(v[:5])}" for h, v in list(unexpected.items())[:4])
+        warnings.append(f"Some values in your data aren't among these answer choices ({sample}). Check the codes, or "
+                        "whether these columns belong here.")
+    return warnings, recode
+
+
+# ------------------------------------------------------------------ suggestions from the Library
+def library_suggestion(card: dict, lib) -> dict | None:
+    """Details to offer for a group whose wording matches a Library instrument's items (or whose title names one):
+    {instrument_id, measure, construct, definition, reference, construct_id}."""
+    from oem import contribute
+    from oem import published as PD
+    rows = [{"original": c["header"], "item_text": c["text"], "include": True} for c in card["columns"]]
+    matches = contribute.match_library_items(rows, lib)
+    iid = contribute.instrument_for_group(rows, matches) if matches else None
+    if not iid:
+        iid = PD.match_instrument([card.get("title", ""), card.get("block", "")], lib)
+    if not iid or iid not in lib.instruments:
+        cid = PD.match_construct(card.get("title", ""), lib) or PD.match_construct(card.get("block", ""), lib)
+        if not cid:
+            return None
+        c = lib.constructs[cid]
+        return {"instrument_id": "", "measure": "", "construct": c["label"], "construct_id": cid,
+                "definition": c.get("definition", ""), "reference": ""}
+    inst = lib.instruments[iid]
+    cid = next(iter(inst.get("construct_ids") or []), "")
+    cit = inst.get("original_citation") or {}
+    return {"instrument_id": iid, "measure": inst.get("name", iid), "construct_id": cid,
+            "construct": lib.constructs.get(cid, {}).get("label", ""),
+            "definition": lib.constructs.get(cid, {}).get("definition", ""),
+            "reference": cit.get("doi") or cit.get("text", ""), "matched_items": len(matches)}
+
+
+# ------------------------------------------------------------------ copy answers between groups
+COPYABLE = {"source": "Where they came from (and the reference)", "options": "Answer choices",
+            "kind": "Items, codes, rubric criteria, or open responses", "score": "Overall score (and how)"}
+
+
+def copy_answers(answers: dict[str, dict], source_id: str, target_ids: list[str], fields: list[str]) -> None:
+    """Copy chosen answers from one group to others."""
+    keys = {"source": ["source", "reference"], "options": ["options"], "kind": ["kind"],
+            "score": ["score", "score_details"]}
+    src = answers.get(source_id) or {}
+    for t in target_ids:
+        a = answers.setdefault(t, {})
+        for f in fields:
+            for k in keys[f]:
+                if k in src:
+                    a[k] = src[k]
+
+
+# ------------------------------------------------------------------ saving and restoring answers
+ANSWERS_FORMAT = "humeta-module7-answers"
+
+
+def answers_json(answers: dict, rest: dict, method: str, aliases: dict, file_timepoint: str, headers: list[str]) -> bytes:
+    """Everything answered so far, to save and upload later (also onto another file with the same columns)."""
+    return json.dumps({"format": ANSWERS_FORMAT, "version": 1, "method": method, "answers": answers,
+                       "other_columns": rest, "aliases": aliases, "file_timepoint": file_timepoint,
+                       "headers": headers}, indent=2, ensure_ascii=False).encode()
+
+
+def load_answers_json(data: bytes, headers: list[str]) -> tuple[dict, list[str]]:
+    """(saved, notes) from a saved answers file; notes say what didn't fit this data file."""
+    try:
+        saved = json.loads(data.decode("utf-8-sig"))
+    except Exception as error:  # noqa: BLE001
+        raise ValueError("That isn't a HuMeta answers file (.json).") from error
+    if saved.get("format") != ANSWERS_FORMAT:
+        raise ValueError("That isn't a HuMeta answers file (.json).")
+    notes = []
+    missing = sorted(set(saved.get("headers") or []) - set(headers))
+    if missing:
+        notes.append(f"{len(missing)} column(s) in the saved answers aren't in this data file: "
+                     + ", ".join(missing[:8]) + (" …" if len(missing) > 8 else ""))
+    return saved, notes

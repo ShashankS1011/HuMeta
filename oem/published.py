@@ -736,6 +736,8 @@ def standardize(rows: list[dict], study: dict, lib: Library) -> list[dict]:
         iid, n = instruments.get(r.get("construct")), numbers.get(r.get("original"))
         if r.get("include") and iid in lib.instruments and n:
             std = standard_item(iid, int(n), lib)
+            if r.get("timepoint"):  # the same item at several time points: sbm_q01_pre, sbm_q01_post
+                std["name"] = naming.with_timepoint(std["name"], r["timepoint"])
             r.update(name=std["name"], instrument_item=int(n), instrument_id=iid,
                      source=r.get("source") or lib.instruments[iid].get("name", iid))
         elif r.get("include") and same.get(r.get("original")):
@@ -783,8 +785,11 @@ def renamed_data(df: pd.DataFrame, rows: list[dict]) -> bytes:
     """The participant rows, only the included columns, renamed to their HuMeta names (CSV). Made in the session."""
     people, _ = participant_rows(df)
     keep = [r for r in included(rows) if r["original"] in people.columns]
-    return people[[r["original"] for r in keep]].rename(columns={r["original"]: r["name"] for r in keep}).to_csv(
-        index=False).encode()
+    out = people[[r["original"] for r in keep]].copy()
+    for r in keep:  # answers exported as text (e.g. "Agree"): their codes
+        if r.get("recode"):
+            out[r["original"]] = out[r["original"]].map(lambda v, m=r["recode"]: str(m.get(str(v), v)))
+    return out.rename(columns={r["original"]: r["name"] for r in keep}).to_csv(index=False).encode()
 
 
 # ------------------------------------------------------------------ checking the reviewed table

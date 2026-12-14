@@ -22,6 +22,7 @@ from oem import credit, notify
 from oem import profile as profile_model
 from oem import contribute as CI
 from oem import guided as G
+from oem import naming
 from oem import measures_template as MT
 from oem import published as PD
 from oem import recommend as R
@@ -92,25 +93,30 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                 "> **Construct** → **Measure** (this study, or a published instrument) → **Items** → **Answer choices**, "
                 "plus how the measure's **score** is determined.")
     instruments = st.file_uploader(
-        "Your instrument: a Qualtrics survey file (.qsf, most accurate), or a survey, interview protocol, or coding "
-        "scheme (PDF, Word, or text). Several files are fine.", type=["qsf"] + PD.DOCUMENT_TYPES,
-        accept_multiple_files=True, key=K + "instrument")
-    st.caption("Qualtrics: open the survey, then **Tools → Import/Export → Export Survey** to get the .qsf file. If your "
-               "data came from a Qualtrics export, its question row is used for wording too.")
+        "Your instrument: a Qualtrics survey file (.qsf) or REDCap data dictionary (.csv), most accurate; or a survey, "
+        "interview protocol, or coding scheme (PDF, Word, or text). Several files are fine.",
+        type=["qsf", "csv"] + PD.DOCUMENT_TYPES, accept_multiple_files=True, key=K + "instrument")
+    st.caption("Qualtrics: open the survey, then **Tools → Import/Export → Export Survey** to get the .qsf file. "
+               "REDCap: **Project Setup → Data Dictionary → Download the current Data Dictionary**. If your data came "
+               "from a Qualtrics export, its question row is used for wording too.")
     with st.expander("Optional: the paper or report, or pasted questions", expanded=False):
         paper = st.file_uploader("Paper or report (PDF)", type=["pdf"], key=K + "paper")
         pasted = st.text_area("Or paste questions and answer options here", key=K + "pasted", height=80)
-    questions, qsf_problem = [], ""
+    questions, qsf_problem, structured = [], "", set()
     for f in instruments or []:
-        if f.name.lower().endswith(".qsf"):
-            try:
+        try:
+            if f.name.lower().endswith(".qsf"):
                 questions += G.read_qsf(f.getvalue())
-            except ValueError as error:
-                qsf_problem = str(error)
+                structured.add(f.name)
+            elif f.name.lower().endswith(".csv"):
+                questions += G.read_redcap(f.getvalue())  # a CSV here is a REDCap data dictionary
+                structured.add(f.name)
+        except ValueError as error:
+            qsf_problem = str(error)
     if qsf_problem:
         st.error(qsf_problem)
     instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or []
-                                if not f.name.lower().endswith(".qsf"))
+                                if f.name not in structured and not f.name.lower().endswith(".csv"))
     paper_only = PD.paper_text(paper.getvalue()) if paper else ""
     text = "\n".join(t for t in (instrument_text, paper_only, pasted) if t).strip()
     facts = PD.paper_facts("\n".join(t for t in (paper_only, pasted) if t))
@@ -118,14 +124,19 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.warning("HuMeta couldn't read text from a file you uploaded (it may be scanned). Paste the wording instead.")
 
     lib = library()
-    sig = hashlib.sha1(data + sheet.encode() + text.encode() + str(len(questions)).encode()).hexdigest()
+    aliases = st.session_state.setdefault(K + "aliases", {})
+    sig = hashlib.sha1(data + sheet.encode() + text.encode() + str(len(questions)).encode()
+                       + repr(sorted(aliases.items())).encode()).hexdigest()
     observed = {c: sorted(set(people[c]) - {""}) for c in people.columns}
     if st.session_state.get(K + "sig") != sig:
         st.session_state[K + "sig"] = sig
         st.session_state[K + "suggested"] = PD.suggest(df, text, lib)
         st.session_state[K + "cards"] = G.build_cards(st.session_state[K + "suggested"], questions,
-                                                      df.attrs.get("question_text"), observed)
+                                                      df.attrs.get("question_text"), observed, aliases)
     suggested = st.session_state[K + "suggested"]
+    if questions:
+        _match_report(suggested, questions, aliases)
+    _timepoints(suggested)
 
     route = st.radio("How do you want to describe your measures?",
                      ["Answer HuMeta's questions here", "Upload a filled-in measures template (.xlsx)"],
@@ -137,6 +148,9 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     if template is None:
         st.info("⏸️ **Describe your measures to continue.** Module 7 continues once every group has its answers.")
         return
+    file_tp = st.session_state.get(K + "file_tp", "")
+    if file_tp and route.startswith("Upload"):  # this whole file is one time point
+        template = {**template, "columns": [{**c, "timepoint": c.get("timepoint") or file_tp} for c in template["columns"]]}
     tsig = hashlib.sha1(repr(template).encode() + sig.encode()).hexdigest()
     if st.session_state.get(K + "tsig") != tsig:
         st.session_state[K + "tsig"] = tsig
@@ -714,12 +728,14 @@ def _template_upload(suggested: list[dict], observed: dict) -> dict | None:
 def _guided(cards_left: tuple, suggested: list[dict], observed: dict) -> dict | None:
     """One card per group of questions, then the other columns, then a summary. Returns the template when complete."""
     cards, leftovers = cards_left
+    _restore_answers([r["original"] for r in suggested])
     p = _profile()
     methods = [t["id"] for t in p.vocab("data_collection_method")]
     method = st.selectbox("What kind of instrument is it? (the same list as Module 1)", methods, key=K + "g_method",
                           format_func=lambda t: p.label("data_collection_method", t))
     answers = st.session_state.setdefault(K + "answers", {})
     candidates = G.score_candidates(leftovers)
+    lib = library()
     done = 0
     st.markdown(f"**HuMeta found {len(cards)} group(s) of questions in your data.** Answer each below.")
     for n, card in enumerate(cards, 1):
@@ -730,9 +746,13 @@ def _guided(cards_left: tuple, suggested: list[dict], observed: dict) -> dict | 
         done += not problems
         icon = "✅" if not problems else "✏️"
         with st.expander(f"{icon} {n}. {card['title']}", expanded=first_open):
+            _library_hint(card, a, lib)
             _card(card, a, candidates)
+            _value_check(card, a, observed)
             for issue in G.card_problems(card, a):
                 st.caption(f"• {issue}")
+            if len(cards) > 1 and a.get("keep"):
+                _copy_to_others(card, cards, answers)
     st.markdown(f"**{done} of {len(cards)} group(s) answered.**")
     st.subheader("The other columns")
     st.caption("Columns that aren't answers to these questions: the participant ID, demographics, survey metadata, "
@@ -748,9 +768,15 @@ def _guided(cards_left: tuple, suggested: list[dict], observed: dict) -> dict | 
                             disabled=["Column", "Header", "Why"],
                             column_config={"What is it?": st.column_config.SelectboxColumn(options=G.LEFTOVER_KINDS)})
     rest_answers = dict(zip(edited["Header"], edited["What is it?"])) if len(table) else {}
+    st.download_button("💾 Save my answers so far (.json)",
+                       G.answers_json(answers, rest_answers, method, st.session_state.get(K + "aliases", {}),
+                                      st.session_state.get(K + "file_tp", ""), [r["original"] for r in suggested]),
+                       file_name="HuMeta-answers.json", mime="application/json", key=K + "g_json",
+                       help="Upload it under *Continue from saved answers* to pick up where you left off, or to "
+                            "describe another file with the same columns (another wave, site, or time point).")
     if done < len(cards):
         return None
-    template = G.to_template(cards, answers, leftovers, rest_answers, method)
+    template = G.to_template(cards, answers, leftovers, rest_answers, method, st.session_state.get(K + "file_tp", ""))
     st.subheader("Summary")
     with st.container(border=True):
         st.markdown(G.summary_markdown(template))
@@ -810,3 +836,126 @@ def _card(card: dict, a: dict, candidates: list[str]) -> None:
                                          key=key + "score_column", format_func=lambda x: "None in my data" if not x else x)
     else:
         a["score_details"], a["score_column"] = "", ""
+
+
+def _match_report(suggested: list[dict], questions: list[dict], aliases: dict[str, str]) -> None:
+    """What matched between the instrument and the data, with a way to link renamed columns by hand."""
+    report = G.match_report(suggested, questions, aliases)
+    if not report["expected"]:
+        return
+    if not report["missing"]:
+        st.success(f"✅ All {report['expected']} question column(s) in your instrument were found in your data.")
+    else:
+        names = ", ".join(f"`{c}`" for c, _ in report["missing"][:8]) + (" …" if len(report["missing"]) > 8 else "")
+        st.info(f"Matched {report['matched']} of {report['expected']} question column(s) from your instrument. "
+                f"Not found in your data: {names}. If you renamed them, link them below.")
+    if report["missing"] or aliases:
+        with st.expander("Link columns that were renamed", expanded=False):
+            headers = [""] + [r["original"] for r in suggested]
+            missing = report["missing"] + [(c, "") for c in aliases if c not in {m for m, _ in report["missing"]}]
+            before = dict(aliases)
+            for col, text in missing[:40]:
+                current = aliases.get(col, "")
+                pick = st.selectbox(f"`{col}`" + (f": {text[:80]}" if text else ""), headers,
+                                    index=headers.index(current) if current in headers else 0, key=f"{K}alias_{col}",
+                                    format_func=lambda h: "Not in my data" if not h else h)
+                if not pick:
+                    aliases.pop(col, None)
+                elif pick != current and pick in aliases.values():
+                    st.caption(f"`{pick}` is already linked to another question.")
+                else:
+                    aliases[col] = pick
+            if aliases != before:
+                st.rerun()  # regroup with the linked columns
+
+
+def _timepoints(suggested: list[dict]) -> None:
+    """Repeated measures: time points HuMeta saw in the column names, and a time point for the whole file."""
+    found = G.timepoints_found(suggested)
+    if found:
+        st.caption("Time points in your column names: " + "; ".join(
+            f"**{tp}** ({len(cols)} column(s))" for tp, cols in found.items())
+            + ". The same question at each time point is one group, and its HuMeta names end in the time point.")
+    with st.expander("Repeated measures: is this whole file one time point or wave?", expanded=False):
+        st.caption("For one file per time point: pick its time point here, and reuse your saved answers (.json) for "
+                   "the next file.")
+        options = [""] + list(naming.TIMEPOINT_SUFFIXES)
+        st.selectbox("This file's time point", options, key=K + "file_tp",
+                     format_func=lambda t: "Not repeated (or time points are in the column names)" if not t else t)
+
+
+def _restore_answers(headers: list[str]) -> None:
+    """Upload saved answers (.json) to continue, also onto another file with the same columns."""
+    saved = st.file_uploader("Continue from saved answers (.json)", type=["json"], key=K + "g_restore",
+                             help="The file from *Save my answers so far*.")
+    if not saved:
+        return
+    marker = hashlib.sha1(saved.getvalue()).hexdigest()
+    if st.session_state.get(K + "restored") == marker:
+        return
+    try:
+        back, notes = G.load_answers_json(saved.getvalue(), headers)
+    except ValueError as error:
+        st.error(str(error))
+        return
+    ss = st.session_state
+    for key in [k for k in ss if isinstance(k, str) and k.startswith(K + "g_") and k not in (K + "g_restore",)]:
+        del ss[key]  # the widgets show the saved answers
+    ss[K + "answers"] = back.get("answers") or {}
+    ss[K + "aliases"] = back.get("aliases") or {}
+    if back.get("file_timepoint") in naming.TIMEPOINT_SUFFIXES and K + "file_tp" not in ss:
+        ss[K + "file_tp"] = back["file_timepoint"]
+    if back.get("method"):
+        ss[K + "g_method"] = back["method"]
+    ss[K + "restored"] = marker
+    st.success("Loaded your saved answers." + (" " + " ".join(notes) if notes else ""))
+    st.rerun()
+
+
+def _library_hint(card: dict, a: dict, lib) -> None:
+    """Offer details from the Library when the wording or title matches."""
+    if a.get("hint_used"):
+        return
+    hint = G.library_suggestion(card, lib)
+    if not hint:
+        return
+    what = (f"the Library's **{hint['measure']}**" + (f" ({hint['matched_items']} matching item(s))"
+                                                       if hint.get("matched_items") else "")
+            if hint["measure"] else f"the Library construct **{hint['construct']}**")
+    st.info(f"📚 These look like {what}.")
+    if st.button("Use these details", key=f"{K}g_{card['id']}_hint"):
+        for k in ("construct", "definition", "measure"):
+            if hint.get(k):
+                a[k] = hint[k]
+        if hint.get("reference"):
+            a["source"], a["reference"] = "published", hint["reference"]
+        a["hint_used"] = True
+        for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(f"{K}g_{card['id']}_")]:
+            del st.session_state[k]
+        st.rerun()
+
+
+def _value_check(card: dict, a: dict, observed: dict) -> None:
+    """Warn when the data's values don't fit the answer choices; offer codes for answer text."""
+    warnings, recode = G.value_check(card, a, observed)
+    for w in warnings:
+        st.warning(w)
+    a["recode"] = recode
+    if recode:
+        a["use_recode"] = st.checkbox("Use the codes in my copy of the data with HuMeta names", value=a.get("use_recode", True),
+                                      key=f"{K}g_{card['id']}_recode")
+
+
+def _copy_to_others(card: dict, cards: list[dict], answers: dict) -> None:
+    """Give other groups the same answers (same source, answer choices, score)."""
+    with st.popover("Copy these answers to other groups"):
+        others = {c["id"]: c["title"] for c in cards if c["id"] != card["id"]}
+        targets = st.multiselect("To", list(others), format_func=others.get, key=f"{K}g_{card['id']}_copy_to")
+        fields = st.multiselect("What to copy", list(G.COPYABLE), default=["source", "options", "score"],
+                                format_func=G.COPYABLE.get, key=f"{K}g_{card['id']}_copy_what")
+        if st.button("Copy", key=f"{K}g_{card['id']}_copy_go", disabled=not (targets and fields)):
+            G.copy_answers(answers, card["id"], targets, fields)
+            for t in targets:
+                for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(f"{K}g_{t}_")]:
+                    del st.session_state[k]
+            st.rerun()

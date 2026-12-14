@@ -50,13 +50,15 @@ NEEDS_DETAILS = {"Factor score", "IRT or Rasch score", "Qualitative theme(s)", "
                  "Other (describe in details)"}
 ITEM_HEAD = ["Column", "What is this column?", "Header in your data", "Measure", "Construct (fills in)",
              "Item or code number", "Wording (item), definition (code), or description",
-             "Response options (code = label; code = label)", "Score or theme: how it is calculated or built"]
+             "Response options (code = label; code = label)", "Score or theme: how it is calculated or built",
+             "Time point (if repeated: pre, post, mid, fu, t1 … t6)"]
 #: Items sheet fields, by header (older templates had another order: reading goes by the header row)
 ITEM_FIELDS = {"column": "column", "what is this column?": "kind", "header in your data": "header",
                "measure": "measure", "construct (fills in)": "construct", "item or code number": "number",
                "wording (item), definition (code), or description": "wording",
                "response options (code = label; code = label)": "options",
-               "score or theme: how it is calculated or built": "calculation"}
+               "score or theme: how it is calculated or built": "calculation",
+               "time point (if repeated: pre, post, mid, fu, t1 … t6)": "timepoint"}
 LISTS_SHEET = "Dropdown choices"
 #: The kinds of measure: the HuMeta profile's data collection methods, the list Module 1 uses (id, label)
 METHODS = [
@@ -215,13 +217,13 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
 
     # scores and themes stand out (yellow), as do columns left out (grey), whatever the researcher picks
     from openpyxl.formatting.rule import FormulaRule
-    span = f"A2:I{len(rows) + 201}"
+    span = f"A2:J{len(rows) + 201}"
     its.conditional_formatting.add(span, FormulaRule(formula=['OR($B2="Score",$B2="Theme")'],
                                                     fill=PatternFill("solid", fgColor="FFF2CC"), font=Font(bold=True)))
     its.conditional_formatting.add(span, FormulaRule(formula=['$B2="Leave out"'],
                                                     fill=PatternFill("solid", fgColor="EDEDED"),
                                                     font=Font(color="808080", italic=True)))
-    for sheet, widths in ((ms, [32, 60, 36, 40, 44, 30, 60, 30]), (its, [8, 18, 32, 32, 28, 10, 60, 50, 50])):
+    for sheet, widths in ((ms, [32, 60, 36, 40, 44, 30, 60, 30]), (its, [8, 18, 32, 32, 28, 10, 60, 50, 50, 22])):
         for i, w in enumerate(widths):
             sheet.column_dimensions[chr(65 + i)].width = w
         for cell in sheet[1]:
@@ -381,7 +383,7 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
         measure = value("measure") or (measure_names.get(int(m.group(1)), "") if m else "")
         c = {"column": value("column"), "header": value("header"), "kind": value("kind") or "Item", "measure": measure,
              "number": value("number"), "wording": value("wording"), "options": value("options"),
-             "calculation": value("calculation")}
+             "calculation": value("calculation"), "timepoint": value("timepoint").lower()}
         column, header, kind, number, wording, options, calculation = (c[k] for k in (
             "column", "header", "kind", "number", "wording", "options", "calculation"))
         columns.append(c)
@@ -389,6 +391,9 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
         if c["kind"] not in KINDS:
             problems.append(f"{where}: 'What is this column?' must be one of {', '.join(KINDS)}.")
             continue
+        if c["timepoint"] and c["timepoint"] not in naming.TIMEPOINT_SUFFIXES:
+            problems.append(f"{where}: time point '{c['timepoint']}' should be one of "
+                            f"{', '.join(naming.TIMEPOINT_SUFFIXES)}.")
         what = c["kind"].lower()
         if c["kind"] in MEASURED_KINDS:
             if not measure and c["kind"] != "Open response":  # an open question may stand on its own
@@ -519,6 +524,16 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
                 r.update(construct="Standard variable", name="participant_id", standard="participant_id", include=True)
             elif kind == "Other" and r.get("construct") not in ("Standard variable",):
                 r["construct"] = r.get("construct") or "Other measures"
+            tp = (c.get("timepoint") or "").lower()
+            if tp in naming.TIMEPOINT_SUFFIXES and kind in MEASURED_KINDS | DERIVED_KINDS:
+                r["timepoint"] = tp
+                if not r["name"].endswith(f"_{tp}"):
+                    try:
+                        r["name"] = naming.with_timepoint(r["name"][: naming.MAX_LENGTH - len(tp) - 1], tp)
+                    except Exception:  # noqa: BLE001 - keep the name; the review table can fix it
+                        pass
+            if c.get("recode"):  # the data hold answer labels: their codes, for the renamed copy
+                r["recode"] = c["recode"]
         out.append(r)
     return out, study
 
