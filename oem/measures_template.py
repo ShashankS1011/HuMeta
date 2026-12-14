@@ -92,8 +92,11 @@ HELP = [
 
 
 # ------------------------------------------------------------------ writing
-def make_template(rows: list[dict], groups: dict[str, dict] | None = None) -> bytes:
-    """The workbook, pre-filled from Module 7's proposals (one per data column) and group names and questions."""
+def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: dict | None = None) -> bytes:
+    """The workbook, pre-filled from Module 7's proposals (one per data column), group names and questions, and the
+    researcher's own constructs-measures-items document if they uploaded one (:func:`read_document`)."""
+    if doc and (doc.get("items") or doc.get("measures")):
+        rows = _rows_from_document(rows, doc)
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.worksheet.datavalidation import DataValidation
@@ -112,25 +115,36 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None) -> by
         row[1].alignment = Alignment(wrap_text=True, vertical="top")
 
     head = PatternFill("solid", fgColor="E8EEF7")
-    constructs, measures = [], []
+    doc = doc or {}
+    doc_measures = doc.get("measures") or {}
+    labels = {mid: label for mid, label in METHODS}
+    measures = list(doc_measures)  # the document's measures first, then HuMeta's groups that aren't in it
     for r in rows:
         g = r.get("construct") or ""
-        if r.get("include") and g and g != "Standard variable" and g not in constructs:
-            constructs.append(g)
+        if r.get("include") and g and g != "Standard variable" and g not in measures:
             measures.append(g)
+    constructs = list(doc.get("constructs") or {})
+    for g in measures:
+        cname = (doc_measures.get(g) or {}).get("construct") or g
+        if cname not in constructs:
+            constructs.append(cname)
 
     c = wb.create_sheet("1 Constructs")
     c.append(CONSTRUCT_HEAD)
     for g in constructs:
-        c.append([g, (groups.get(g) or {}).get("definition", "")])
+        c.append([g, (doc.get("constructs") or {}).get(g) or (groups.get(g) or {}).get("definition", "")])
     m = wb.create_sheet("2 Measures")
     m.append(MEASURE_HEAD)
     for g in measures:
+        dm = doc_measures.get(g) or {}
         members = [r for r in rows if r.get("construct") == g]
-        source = next((r.get("source") for r in members if r.get("source")), "")
-        kind = "Visual or arts-based methods (e.g., photo elicitation, photovoice, drawing)" if members and \
-            members[0].get("kind") == "binary" and not members[0].get("group_question") else ""
-        m.append([g, g, kind, source, _options_text(members[0]) if members else ""])  # the researcher decides the reference
+        source = dm.get("reference") or next((r.get("source") for r in members if r.get("source")), "")
+        method = METHOD_BY_LABEL.get((dm.get("method") or "").lower()) or _method_guess(dm.get("method") or (g if dm else ""))
+        kind = labels.get(method, "") if method else (
+            "Visual or arts-based methods (e.g., photo elicitation, photovoice, drawing)" if members and
+            members[0].get("kind") == "binary" and not members[0].get("group_question") else "")
+        options = dm.get("options") or (_options_text(members[0]) if members else "")
+        m.append([g, dm.get("construct") or g, kind, source, options])  # the researcher decides any blank reference
     cols = wb.create_sheet("3 Columns")
     cols.append(COLUMN_HEAD)
     for r in rows:
@@ -141,11 +155,14 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None) -> by
                 "Open response" if r.get("kind") == "text" else
                 "Other" if r.get("construct") in ("Other measures", "") else
                 "Code" if r.get("kind") == "binary" and not r.get("group_question") else "Item")
+        hit = r.get("_doc")
+        if hit:
+            kind = hit["kind"]
         measured = kind in MEASURED_KINDS
-        cols.append([r["column"], r["original"], kind, r["construct"] if measured else "",
-                     _guess_number(r["original"]) if kind == "Item" else "",
-                     re.sub(r"\s*\[[^\]]*\]$", "", r.get("item_text") or "") if kind == "Item" else "",
-                     "", ""])
+        number = (hit or {}).get("number") or (_guess_number(r["original"]) if kind == "Item" else "")
+        wording = re.sub(r"\s*\[[^\]]*\]$", "", r.get("item_text") or "") if kind in ("Item", "Code") else ""
+        cols.append([r["column"], r["original"], kind, r["construct"] if measured else "", number, wording,
+                     (hit or {}).get("options", ""), ""])
     lists = wb.create_sheet("Lists")
     lists.append(["Kinds of measure (Module 1)", "What a column can be"])
     for i in range(max(len(METHODS), len(KINDS))):
@@ -173,6 +190,35 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None) -> by
     out = io.BytesIO()
     wb.save(out)
     return out.getvalue()
+
+
+def _rows_from_document(rows: list[dict], doc: dict) -> list[dict]:
+    """Proposals with the document's constructs, measures, wording, and numbers applied, for pre-filling."""
+    matches = match_document(rows, doc)
+    out = []
+    for r in rows:
+        r = dict(r)
+        hit = matches.get(r["original"])
+        if hit:
+            r["construct"] = hit["measure"]
+            r["item_text"] = hit["wording"]
+            r["_doc"] = hit
+        out.append(r)
+    return out
+
+
+def _method_guess(text: str) -> str:
+    """A kind of measure from words in the document: 'semi-structured interview protocol' -> interview."""
+    low = (text or "").lower()
+    for word, mid in (("focus group", "focus_group"), ("interview", "interview"), ("observ", "observation"),
+                      ("drawing", "visual_methods"), ("photo", "visual_methods"), ("rubric", "artifacts"),
+                      ("artifact", "artifacts"), ("work sample", "artifacts"), ("journal", "diaries"),
+                      ("diar", "diaries"), ("test", "assessment"), ("inventory", "assessment"),
+                      ("assessment", "assessment"), ("survey", "survey"), ("questionnaire", "survey"),
+                      ("scale", "survey")):
+        if word in low:
+            return mid
+    return ""
 
 
 def _guess_number(header: str):
@@ -350,3 +396,161 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
                 r["construct"] = r.get("construct") or "Other measures"
         out.append(r)
     return out, study
+
+
+# ------------------------------------------------------------------ the researcher's own document
+#: Header words that say what a table column in the researcher's document holds
+DOC_FIELDS = [
+    ("column", r"\b(column|variable( name)?|header|field)\b"),
+    ("definition", r"\b(definition|defined|meaning|description of (the )?construct)\b"),
+    ("construct", r"\b(construct|concept|domain|dimension)\b"),
+    ("reference", r"\b(reference|citation|source|doi|cite)\b"),
+    ("method", r"\b(type|kind|method)\b"),
+    ("options", r"\b(response|options|anchors|levels|values|scale points|coding values)\b"),
+    ("number", r"(#|\bno\.?(\s|$)|\bnumber\b|^n$)"),
+    ("measure", r"\b(measure|instrument|scale|protocol|coding scheme|codebook|rubric|survey|subscale)\b"),
+    ("wording", r"\b(item|question|prompt|code|criterion|wording|text|statement)\b"),
+]
+
+
+def _doc_tables(name: str, data: bytes) -> list[list[list[str]]]:
+    """Tables in a Word, Excel, or CSV document, as rows of cell text."""
+    low = name.lower()
+    if low.endswith(".docx"):
+        import zipfile
+        try:
+            xml = zipfile.ZipFile(io.BytesIO(data)).read("word/document.xml").decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            return []
+        tables = []
+        for tbl in re.findall(r"<w:tbl>.*?</w:tbl>", xml, flags=re.S):
+            rows = []
+            for tr in re.findall(r"<w:tr[ >].*?</w:tr>", tbl, flags=re.S):
+                cells = [re.sub(r"\s+", " ", re.sub(r"<[^>]+>", "", re.sub(r"</w:p>", " ", tc))).strip()
+                         for tc in re.findall(r"<w:tc>.*?</w:tc>", tr, flags=re.S)]
+                rows.append([_unescape(c) for c in cells])
+            tables.append(rows)
+        return tables
+    if low.endswith((".xlsx", ".xlsm")):
+        from openpyxl import load_workbook
+        try:
+            wb = load_workbook(io.BytesIO(data), data_only=True)
+        except Exception:  # noqa: BLE001
+            return []
+        return [[[_cell(v) for v in r] for r in ws.iter_rows(values_only=True)] for ws in wb.worksheets]
+    if low.endswith((".csv", ".tsv")):
+        import csv as _csv
+        text = data.decode("utf-8-sig", errors="replace")
+        return [list(_csv.reader(io.StringIO(text), delimiter="\t" if low.endswith(".tsv") else ","))]
+    return []
+
+
+def _unescape(text: str) -> str:
+    return text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"').replace("&apos;", "'")
+
+
+def _field_map(header: list[str]) -> dict[int, str]:
+    out, used = {}, set()
+    for i, h in enumerate(header):
+        h = (h or "").strip().lower()
+        for field, pattern in DOC_FIELDS:
+            if field not in used and re.search(pattern, h):
+                out[i] = field
+                used.add(field)
+                break
+    return out
+
+
+def read_document(name: str, data: bytes, text: str = "") -> dict:
+    """What a researcher's own constructs-measures-items document says, as far as HuMeta can read it.
+
+    Tables (Word, Excel, CSV) are read by their header row: columns about the construct, its definition, the measure,
+    reference, kind, item number, wording, response options, and data column. Blank cells repeat the row above (for
+    merged cells). Plain text and PDFs are read by labelled lines ("Construct: ...", "Measure: ...", "Reference: ...",
+    "Response options: ...") and numbered items ("1. ...", "Item 3: ...", "Code: River - ..."). Returns
+    {constructs: {name: definition}, measures: {name: {...}}, items: [...]}."""
+    doc = {"constructs": {}, "measures": {}, "items": []}
+
+    def add(construct, definition, measure, reference, method, options, number, wording, column):
+        construct, measure = construct.strip(), (measure or construct).strip()
+        if construct and construct not in doc["constructs"]:
+            doc["constructs"][construct] = definition.strip()
+        elif construct and definition and not doc["constructs"][construct]:
+            doc["constructs"][construct] = definition.strip()
+        if measure:
+            mm = doc["measures"].setdefault(measure, {"construct": construct, "reference": "", "method": "", "options": ""})
+            for k, v in (("reference", reference), ("method", method), ("options", options)):
+                if v and not mm[k]:
+                    mm[k] = v.strip()
+        if wording or column:
+            kind = "Code" if re.match(r"(?i)code\b", wording or "") else "Item"
+            doc["items"].append({"measure": measure, "number": str(number or "").strip(), "column": (column or "").strip(),
+                                 "wording": re.sub(r"(?i)^code\s*[:\-–]\s*", "", (wording or "").strip()),
+                                 "options": (options or "").strip(), "kind": kind})
+
+    for table in _doc_tables(name, data):
+        header_at = next((i for i, r in enumerate(table[:5]) if len(_field_map(r)) >= 2), None)
+        if header_at is None:
+            continue
+        fields = _field_map(table[header_at])
+        last: dict[str, str] = {}
+        for r in table[header_at + 1:]:
+            if not any(c.strip() for c in r):
+                continue
+            got = {f: (r[i] if i < len(r) else "").strip() for i, f in fields.items()}
+            for f in ("construct", "measure", "reference", "method", "definition"):
+                if got.get(f):
+                    last[f] = got[f]
+                elif f in last:
+                    got[f] = last[f]
+            add(got.get("construct", ""), got.get("definition", ""), got.get("measure", ""), got.get("reference", ""),
+                got.get("method", ""), got.get("options", ""), got.get("number", ""), got.get("wording", ""),
+                got.get("column", ""))
+    if not doc["items"] and text:  # labelled lines
+        cur = {"construct": "", "definition": "", "measure": "", "reference": "", "method": "", "options": ""}
+        for line in text.splitlines():
+            line = line.strip()
+            m = re.match(r"(?i)(construct|definition|measure|instrument|scale|reference|citation|type of measure|"
+                         r"kind of measure|response options|options)\s*[:\-–]\s*(.+)$", line)
+            if m:
+                key = m.group(1).lower()
+                key = {"instrument": "measure", "scale": "measure", "citation": "reference", "type of measure": "method",
+                       "kind of measure": "method", "response options": "options"}.get(key, key)
+                if key == "construct":
+                    cur = {k: "" for k in cur}
+                cur[key] = m.group(2).strip()
+                add(cur["construct"], cur["definition"], cur["measure"], cur["reference"], cur["method"],
+                    cur["options"], "", "", "")
+                continue
+            m = re.match(r"(?i)(?:item\s*)?(\d{1,3})[.):]\s+(.{5,})$", line) or re.match(r"(?i)(code)\s*[:\-–]\s*(.{3,})$", line)
+            if m and (cur["measure"] or cur["construct"]):
+                number = m.group(1) if m.group(1).isdigit() else ""
+                wording = m.group(2) if number else f"Code: {m.group(2)}"
+                add(cur["construct"], "", cur["measure"], "", "", "", number, wording, "")
+    return doc
+
+
+def match_document(rows: list[dict], doc: dict) -> dict[str, dict]:
+    """Data column (original header) -> the document's item for it: by the column named in the document, else by
+    the item's wording sharing the header's words, else by item number and the measure's initials."""
+    from oem.published import match_item
+    out = {}
+    items = doc.get("items") or []
+    by_column = {(i["column"] or "").strip().lower(): i for i in items if i.get("column")}
+    wordings = [i["wording"] for i in items if i.get("wording")]
+    for r in rows:
+        h = r["original"]
+        hit = by_column.get(h.strip().lower())
+        if not hit and wordings:
+            w = match_item(h, wordings)
+            hit = next((i for i in items if i["wording"] == w), None) if w else None
+        if not hit:
+            num = _guess_number(h)
+            prefix = re.match(r"[A-Za-z]+", h)
+            if num != "" and prefix:
+                hit = next((i for i in items if i["number"] == str(num) and i["measure"] and
+                            "".join(w[0] for w in re.findall(r"[A-Za-z]+", i["measure"])).lower()
+                            .startswith(prefix.group(0).lower()[:2])), None)
+        if hit:
+            out[h] = hit
+    return out

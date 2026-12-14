@@ -49,7 +49,8 @@ def test_filled_template_becomes_the_metadata(lib):
     assert problems == []
     applied, extra = MT.apply_template(rows, template, lib)
     s = study()
-    for k in ("construct_definitions", "instrument_dois", "shared_instruments", "item_numbers", "custom_scales"):
+    for k in ("construct_definitions", "instrument_dois", "shared_instruments", "item_numbers", "custom_scales",
+              "data_collection_methods"):
         s[k] = extra[k]
     files = P.build_package(applied, s, lib)
     d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
@@ -61,6 +62,7 @@ def test_filled_template_becomes_the_metadata(lib):
     assert {"identifier": "10.1177/0013916508318748", "identifier_type": "DOI", "relation": "IsCollectedBy"} in \
         record["resource"]["related"]
     assert any(c.get("definition", "").startswith("What ") for c in record["study"]["constructs"])
+    assert "survey" in record["study"]["evidence"]["data_collection_methods"]
 
 
 def test_response_options_formats():
@@ -68,3 +70,77 @@ def test_response_options_formats():
     assert MT.parse_options("0: No, 1: Yes") == [(0, "No"), (1, "Yes")]
     assert MT.parse_options("1 - Never\n2 - Sometimes") == [(1, "Never"), (2, "Sometimes")]
     assert MT.parse_options("agree or disagree") == []
+
+
+def _docx(rows):
+    from zipfile import ZipFile
+    cell = lambda t: f"<w:tc><w:p><w:r><w:t>{t}</w:t></w:r></w:p></w:tc>"  # noqa: E731
+    body = "".join("<w:tr>" + "".join(cell(c) for c in r) + "</w:tr>" for r in rows)
+    buf = io.BytesIO()
+    with ZipFile(buf, "w") as z:
+        z.writestr("word/document.xml", f"<w:document><w:body><w:tbl>{body}</w:tbl></w:body></w:document>")
+    return buf.getvalue()
+
+
+def test_reads_a_measures_table_from_word_and_fills_the_template(lib):
+    from openpyxl import load_workbook
+    data = _docx([
+        ["Construct", "Definition", "Measure", "Reference", "Item #", "Item", "Response options"],
+        ["Environmental connectedness", "Feeling part of nature.", "Connectedness to Nature Scale",
+         "10.1016/j.jenvp.2004.10.001", "1", "I often feel a sense of oneness with the natural world around me.",
+         "1 = Strongly agree; 4 = Strongly disagree"],
+        ["", "", "", "", "2", "I think of the natural world as a community to which I belong.", ""],
+        ["Natural environment model", "Natural features drawn.", "Drawing codes", "THIS STUDY", "", "Code: River - a river or stream is drawn", "0 = Absent; 1 = Present"],
+    ])
+    doc = MT.read_document("measures.docx", data)
+    assert doc["constructs"]["Environmental connectedness"] == "Feeling part of nature."
+    cns = doc["measures"]["Connectedness to Nature Scale"]
+    assert cns["reference"] == "10.1016/j.jenvp.2004.10.001" and cns["construct"] == "Environmental connectedness"
+    assert [i["number"] for i in doc["items"][:2]] == ["1", "2"] and doc["items"][2]["kind"] == "Code"
+    rows = P.suggest(table(), "", lib)
+    matches = MT.match_document(rows, doc)
+    assert matches["CN_1.Oneness"]["number"] == "1" and matches["CN_2.Community"]["number"] == "2"
+    assert matches["River"]["kind"] == "Code"
+    wb = load_workbook(io.BytesIO(MT.make_template(rows, doc=doc)))
+    measures = {r[0].value: [x.value for x in r] for r in wb["2 Measures"].iter_rows(min_row=2)}
+    assert measures["Connectedness to Nature Scale"][1:4] == ["Environmental connectedness", "Survey or questionnaire",
+                                                              "10.1016/j.jenvp.2004.10.001"]
+    cols = {r[1].value: [x.value for x in r] for r in wb["3 Columns"].iter_rows(min_row=2)}
+    assert cols["CN_1.Oneness"][2:5] == ["Item", "Connectedness to Nature Scale", "1"]
+    assert cols["River"][2:4] == ["Code", "Drawing codes"] and cols["River"][5].startswith("River")
+
+
+def test_reads_a_plain_text_interview_codebook():
+    text = """Construct: Sense of belonging
+Definition: Feeling accepted and valued in a community.
+Measure: Belonging interview coding scheme
+Type of measure: Semi-structured interview
+Reference: THIS STUDY
+Response options: 0 = Absent; 1 = Present
+Code: Peer support - mentions friends or classmates who help
+Code: Isolation - describes feeling alone or left out
+"""
+    doc = MT.read_document("codebook.txt", text.encode(), text)
+    m = doc["measures"]["Belonging interview coding scheme"]
+    assert m["reference"] == "THIS STUDY" and MT._method_guess(m["method"]) == "interview"
+    assert [i["kind"] for i in doc["items"]] == ["Code", "Code"]
+    assert doc["items"][0]["wording"].startswith("Peer support")
+
+
+
+def test_codes_are_contributed_as_observation_codes(lib):
+    import jsonschema
+    from pathlib import Path
+    from oem import contribute as CI
+    rows = [{"include": True, "original": h, "name": h.lower(), "label": h, "construct": "Natural environment model",
+             "kind": "binary", "measure_kind": "Code", "scale": "resp_absent_present", "source": "", "standard": "",
+             "item_text": f"Code: {h} is drawn"} for h in ("River", "Plants")]
+    s = study()
+    s["shared_constructs"] = {"Natural environment model": "sense_of_belonging"}  # any Library construct, for the schema
+    rec = CI.contribution(rows, s, {"name": "Campus Drawing Codes", "method": "visual_methods",
+                                          "description": "Codes for natural and built features in campus drawings."}, {}, lib)
+    items = rec["draft_items"]["items"]
+    assert [i["response_type"] for i in items] == ["observation_code", "observation_code"]
+    schema = Path(__file__).resolve().parent.parent / "library" / "schema"
+    jsonschema.validate(rec["draft_items"], json.loads((schema / "items.schema.json").read_text()))
+    jsonschema.validate(rec["draft_instrument"], json.loads((schema / "instrument.schema.json").read_text()))

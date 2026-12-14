@@ -837,6 +837,8 @@ def study_record(study: dict, rows: list[dict], p: profile.Profile) -> dict:
                              "sample_size": study.get("sample_size"),
                              "description": study.get("population", "")})
     st["design"]["topic"] = study.get("topic") or None
+    if study.get("data_collection_methods"):  # from the measures template's kinds of measure (the Module 1 list)
+        st["evidence"]["data_collection_methods"] = list(study["data_collection_methods"])
     ethics = st["ethics"]
     ethics.update({k: study[k] for k in ("human_subjects_review", "consent", "consent_for_sharing", "identifiability",
                                          "access_level", "governance_notes") if study.get(k)})

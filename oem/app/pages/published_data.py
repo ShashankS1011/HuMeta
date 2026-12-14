@@ -92,7 +92,14 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         "from items, with a definition of how.\n\n"
         "You lay this out in the **HuMeta measures template**, an Excel file with three sheets (Constructs, Measures, "
         "Columns). HuMeta fills it in from your data's column names first, so you correct rather than type.")
-    with st.expander("Optional: upload your survey or paper first, so HuMeta can fill in more of the template",
+    st.markdown("**Already have a document listing your constructs, measures, and items?** For example a table in "
+                "your paper, a codebook, or a measures appendix. Upload it and HuMeta fills the template from it.")
+    own = st.file_uploader("Your constructs, measures, and items document (optional: Word, Excel, CSV, PDF, or text)",
+                           type=["docx", "xlsx", "csv", "pdf", "txt", "md"], key=K + "own_doc")
+    own_text = PD.document_text(own.name, own.getvalue()) if own and not own.name.lower().endswith(
+        (".xlsx", ".csv")) else ""
+    own_doc = MT.read_document(own.name, own.getvalue(), own_text) if own else None
+    with st.expander("Optional: upload your survey, protocol, or paper too, so HuMeta can fill in more of the template",
                      expanded=False):
         instruments = st.file_uploader("Survey, interview protocol, or coding scheme (PDF, Word, or text)",
                                        type=PD.DOCUMENT_TYPES, accept_multiple_files=True, key=K + "instrument")
@@ -100,7 +107,7 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         pasted = st.text_area("Or paste questions and answer options here", key=K + "pasted", height=80)
     instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or [])
     paper_only = PD.paper_text(paper.getvalue()) if paper else ""
-    text = "\n".join(t for t in (instrument_text, paper_only, pasted) if t).strip()
+    text = "\n".join(t for t in (instrument_text, paper_only, pasted, own_text) if t).strip()
     facts = PD.paper_facts("\n".join(t for t in (paper_only, pasted) if t))
     if (paper and not paper_only.strip()) or (instruments and not instrument_text.strip()):
         st.warning("HuMeta couldn't read text from a file you uploaded (it may be scanned). Paste the wording instead.")
@@ -110,7 +117,18 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     if st.session_state.get(K + "sig") != sig:
         st.session_state[K + "sig"] = sig
         st.session_state[K + "suggested"] = PD.suggest(df, text, lib)
-    st.download_button("⬇️ Download your measures template (.xlsx)", MT.make_template(st.session_state[K + "suggested"]),
+    if own_doc is not None:
+        found = MT.match_document(st.session_state[K + "suggested"], own_doc)
+        if own_doc["items"] or own_doc["measures"]:
+            st.success(f"Read your document: {len(own_doc['constructs'])} construct(s), {len(own_doc['measures'])} "
+                       f"measure(s), {len(own_doc['items'])} item(s) or code(s). Matched {len(found)} of them to "
+                       "columns in your data. The template below is filled in from it; check the rest.")
+        else:
+            st.warning("HuMeta couldn't find constructs, measures, or items in that document. A table with a header "
+                       "row (Construct, Measure, Reference, Item, Response options) works best; or fill in the template "
+                       "directly.")
+    st.download_button("⬇️ Download your measures template (.xlsx)",
+                       MT.make_template(st.session_state[K + "suggested"], doc=own_doc),
                        file_name="HuMeta-measures-template.xlsx", key=K + "template_dl",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     filled = st.file_uploader("Upload your filled-in measures template (.xlsx)", type=["xlsx"], key=K + "template")
@@ -393,6 +411,7 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
                 anchors[s] = [cols[i].text_input(f"{s}: {i + 1} =", key=f"{K}anchor_{s}_{i}") for i in range(k)]
     study["construct_definitions"] = st.session_state.get(K + "defs", {})
     study["custom_scales"] = st.session_state.get(K + "custom_scales", {})
+    study["data_collection_methods"] = st.session_state.get(K + "methods", [])
     study["shared_constructs"] = {g: c for g, c in st.session_state.get(K + "shared", {}).items() if c}
     study["shared_instruments"] = {g: i for g, i in st.session_state.get(K + "instruments", {}).items() if i}
     study["instrument_dois"] = {g: d for g, d in st.session_state.get(K + "idois", {}).items() if d.get("doi")}
@@ -500,6 +519,9 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
     name = c1.text_input("Instrument name *", key=K + "ci_name", placeholder="e.g. Campus Outdoors Survey")
     acronym = c2.text_input("Acronym", key=K + "ci_acronym")
     methods = [t["id"] for t in p.vocab("data_collection_method")]
+    chosen = (st.session_state.get(K + "methods") or ["survey"])[0]
+    if K + "ci_method" not in st.session_state and chosen in methods:
+        st.session_state[K + "ci_method"] = chosen
     method = st.selectbox("What kind of instrument? (the same list as Module 1)", methods, key=K + "ci_method",
                           format_func=lambda t: p.label("data_collection_method", t))
     description = st.text_area("What it asks about, in a sentence or two *", key=K + "ci_desc", height=70)
@@ -655,3 +677,5 @@ def _load_template_answers(extra: dict, lib) -> None:
     ss.setdefault(K + "items", {}).update(extra["item_numbers"])
     ss[K + "custom_scales"] = extra["custom_scales"]
     ss[K + "references"] = extra["measure_references"]
+    ss[K + "methods"] = extra["data_collection_methods"]
+    ss[K + "measure_methods"] = extra["measure_methods"]
