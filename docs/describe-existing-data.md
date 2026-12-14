@@ -165,3 +165,25 @@ the same metadata.
 Published items are also found by their wording: if your items match a
 Library instrument's items word for word, Step 4 links the group to that
 instrument and fills in the item numbers for you.
+
+## The measures template
+
+Module 7 pauses at Step 2 until you upload the **HuMeta measures template**,
+which says how your data columns relate to what you measured:
+
+> Construct → Measure → Items → Response options
+
+* **Measures** sheet, one row per measure: the construct and its one-sentence
+  definition, the measure (a survey or scale, an interview coding scheme, an
+  observation protocol, a rubric, drawing codes), its kind (the Module 1
+  list), and its reference (a DOI or citation, or THIS STUDY).
+* **Items** sheet, one row per data column, already listed: pick its measure
+  (the construct fills in), say what it is (Item, Code, Rubric criterion,
+  Open response, Score, Theme, Participant ID, Demographic, Other, Leave out),
+  and give its wording or definition and its response options
+  (`1 = Strongly agree; 2 = Agree; ...`). The values found in your data are
+  filled in for you to label. A **Score** (from a measure's items) or a
+  **Theme** (from codes) says how it is calculated or built.
+
+Already have a document listing your constructs, measures, and items (a table
+in your paper, a codebook)? Upload it and HuMeta fills in the template from it.

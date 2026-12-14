@@ -968,7 +968,10 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
         v = by.get(r["name"])
         if v is None:
             continue
-        iid, pub = linked_ids.get(r["construct"]), linked_dois.get(r["construct"]) or {}
+        # an item's own published instrument (from the measures template) wins over its group's
+        iid = r.get("instrument_id") or linked_ids.get(r["construct"])
+        pub = ({"doi": r["instrument_doi"], "name": r.get("instrument_name", "")} if r.get("instrument_doi")
+               else linked_dois.get(r["construct"]) or {})
         inst_name = lib.instruments[iid].get("name", iid) if iid in lib.instruments else (pub.get("name") or "")
         inst_doi = ((lib.instruments[iid].get("original_citation") or {}).get("doi", "") if iid in lib.instruments
                     else plan_model.normalize_doi(pub.get("doi") or ""))
@@ -1007,6 +1010,11 @@ def readme(rec: dict, rows: list[dict], study: dict, checks) -> str:
               "## The metadata files", "", "Made with the [HuMeta Portal](https://humeta.streamlit.app/), following the "
               "[HuMeta profile](https://github.com/stemedplus/humeta-profile).", "", "| File | What it is |", "|---|---|"]
     lines += [f"| `{name}` | {what} |" for name, what in WHAT_YOU_GET if name != "START-HERE.md"]
+    if study.get("measure_scores"):
+        lines += ["", "## How measure scores are determined", ""]
+        for name, sc in study["measure_scores"].items():
+            lines.append(f"* **{name}** ({sc['construct']}): {sc['method']}" + (f". {sc['details'].rstrip('.')}." if
+                         sc.get("details") else ".") + (f" Score column: `{sc['column']}`." if sc.get("column") else ""))
     groups: dict[str, list[str]] = {}
     for r in included(rows):
         groups.setdefault(r["construct"], []).append(r["name"])

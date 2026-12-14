@@ -83,7 +83,7 @@ def test_linking_an_instrument_gives_its_item_names():
     at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
     at.session_state["m7_title"] = "Example data"
     at.session_state["m7_authors"] = "Libarkin, Julie C."
-    at.session_state["m7_instrument_Scale items (CN)"] = "math-sense-of-belonging"
+    at.session_state["m7_instrument_Construct 1"] = "math-sense-of-belonging"  # the CN items, named in the template
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
     names = [str(x) for df in at.dataframe for x in df.value.get("humeta_variable", [])]
@@ -112,8 +112,8 @@ def test_groups_come_from_the_survey_and_can_be_renamed():
     at.run()
     assert not at.exception, [str(e.value) for e in at.exception]
     assert any("Not a DOI" in w.value for w in at.warning)
-    names = [str(x) for df in at.dataframe for x in df.value.get("construct", [])]
-    assert "Q2. What did you draw" in names, names
+    wording = [str(x) for df in at.dataframe for x in df.value.get("item_wording", [])]
+    assert any("What did you draw" in w for w in wording), wording
 
 
 def test_move_a_column_to_another_group():
