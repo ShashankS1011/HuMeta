@@ -801,7 +801,7 @@ def study_record(study: dict, rows: list[dict], p: profile.Profile) -> dict:
     rec = profile.empty_record(p, modules=[m for m in study.get("modules", []) if m in profile.MODULES])
     res, st = rec["resource"], rec["study"]
     res.update({"title": study["title"].strip(), "creators": study.get("creators", []),
-                "publisher": study.get("publisher") or "Knowledge Commons", "publication_year": study.get("year"),
+                "publisher": study.get("publisher") or "STEMEd+ Commons", "publication_year": study.get("year"),
                 "resource_type": "Dataset", "keywords": study.get("keywords", []),
                 "description": study.get("description", "")})
     if study.get("dataset_doi"):

@@ -220,7 +220,7 @@ def _study_form(facts: dict, n_rows: int) -> dict:
                            placeholder="Libarkin, Julie C.; 0000-0003-2741-2737", height=90)
     c1, c2, c3 = st.columns(3)
     year = c1.number_input("Year (of the data)", 1950, 2100, value=None, step=1, key=K + "year")
-    publisher = c2.text_input("Where the data are (publisher)", value="Knowledge Commons", key=K + "publisher")
+    publisher = c2.text_input("Where the data are (publisher)", value="STEMEd+ Commons", key=K + "publisher")
     sample = c3.number_input("Number of participants", 0, value=facts.get("sample_size") or n_rows, step=1, key=K + "n")
     c1, c2 = st.columns(2)
     dataset_doi = c1.text_input("Dataset DOI (if it has one)", key=K + "ddoi", placeholder="10.17613/...")
