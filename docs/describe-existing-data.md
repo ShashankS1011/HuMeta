@@ -10,6 +10,7 @@ every column; you check it; you download files to deposit with the data.
 | What | Needed? | Details |
 |---|---|---|
 | **Your data file** | Required | CSV or Excel (.xlsx). One row per participant (or per unit, such as a drawing or a school), with the column names in the first row. An Excel file can have several sheets; you choose the one to describe. Summary rows (totals, percentages) are spotted and left out of the counts. |
+| **The survey, interview protocol, or other instrument** | Strongly recommended | What participants saw or were asked: the questionnaire (PDF or Word, e.g. a Qualtrics or Google Forms export), interview or observation protocol, or coding scheme. HuMeta reads the questions and answer options from it, so it knows which columns answer the same question (such as a "Why do you do these activities?" list) and records the wording exactly. |
 | **The paper or report** | Recommended | A PDF of the article, preprint, draft, thesis, or report, or the survey itself, published or not. HuMeta looks in it for the wording of your survey items, the DOIs of the scales they came from, the article's DOI (if published), the sample size, and the ethics review. Scanned PDF, or no PDF? Paste the table of items instead. |
 | **A few facts** | Required | Title, authors (ORCID iDs optional), year, DOIs for the paper and dataset (only if they have them), who took part, and how ethics review, consent and sharing were handled. HuMeta fills in what it can from the paper. |
 
@@ -28,7 +29,7 @@ anywhere.
 | Sums, totals, scores | "Derived scores", with a note to say how each was calculated |
 | Free text | Marked as an indirect identifier: review before sharing |
 
-You then **check every row** in a table: rename variables, fix labels, group
+You first **check the groups**: one row per group of columns (for example, columns E–S, the options for "Why do you do these activities?"), where you give the group a clear name and the question participants were asked; every column in it gets both. Then you **check every row** in a table: rename variables, fix labels, group
 columns into the constructs your paper uses, add item wording and the source
 scale, and untick columns you won't share. You also define each construct and link it to the HuMeta Library:
 
