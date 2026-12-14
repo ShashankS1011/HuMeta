@@ -181,8 +181,9 @@ def contribution(rows: list[dict], study: dict, info: dict, ownership: dict[str,
                                   "stem": c["text"] or c["label"], "dimension_ids": [dim_id],
                                   **({"notes": f"Adapted from {extra['derived_from_instrument']}"} if extra else {})})
         if owner == "adapted":
-            needs.append(f"Section '{sec['group']}' is adapted from {extra['derived_from_instrument'] or 'a published '
-                         'instrument'}: check that the original's license allows sharing the adapted wording.")
+            origin = extra["derived_from_instrument"] or "a published instrument"
+            needs.append(f"Section '{sec['group']}' is adapted from {origin}: check that the original's license "
+                         "allows sharing the adapted wording.")
     for item in own_items:  # the item schema has no notes: keep adaptation notes in the review list instead
         note = item.pop("notes", None)
         if note and note not in needs:
