@@ -203,3 +203,27 @@ def test_answers_described_in_words_are_kept(lib):
     applied, _ = MT.apply_template(rows, template, lib)
     two = next(r for r in applied if r["original"] == "CN_2.Community")
     assert two["scale"] == "" and two["notes"] == "Responses: Number of hours per week."
+
+
+def test_two_measures_of_one_construct_keep_their_own_references(lib):
+    from openpyxl import load_workbook
+    rows = P.suggest(table(), PAPER, lib)
+    wb = load_workbook(io.BytesIO(fill_template(MT.make_template(rows))))
+    ms = wb["Measures"]
+    ms[2][0].value = ms[3][0].value = "Environmental connectedness"  # both CN and NR groups measure one construct
+    ms[2][4].value, ms[3][4].value = "10.1016/j.jenvp.2004.10.001", "10.1177/0013916508318748"
+    out = io.BytesIO()
+    wb.save(out)
+    template, problems = MT.read_template(out.getvalue())
+    assert problems == []
+    applied, extra = MT.apply_template(rows, template, lib)
+    s = study()
+    for k in ("construct_definitions", "instrument_dois", "shared_instruments", "item_numbers", "custom_scales"):
+        s[k] = extra[k]
+    files = P.build_package(applied, s, lib)
+    d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
+    assert d["CN_1.Oneness"]["instrument_doi"] == "10.1016/j.jenvp.2004.10.001"
+    assert d["NR_3.Wildlife"]["instrument_doi"] == "10.1177/0013916508318748"
+    related = {r["identifier"] for r in json.loads(files["humeta.json"])["resource"]["related"]
+               if r["relation"] == "IsCollectedBy"}
+    assert related == {"10.1016/j.jenvp.2004.10.001", "10.1177/0013916508318748"}

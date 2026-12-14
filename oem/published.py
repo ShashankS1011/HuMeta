@@ -968,7 +968,10 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
         v = by.get(r["name"])
         if v is None:
             continue
-        iid, pub = linked_ids.get(r["construct"]), linked_dois.get(r["construct"]) or {}
+        # an item's own published instrument (from the measures template) wins over its group's
+        iid = r.get("instrument_id") or linked_ids.get(r["construct"])
+        pub = ({"doi": r["instrument_doi"], "name": r.get("instrument_name", "")} if r.get("instrument_doi")
+               else linked_dois.get(r["construct"]) or {})
         inst_name = lib.instruments[iid].get("name", iid) if iid in lib.instruments else (pub.get("name") or "")
         inst_doi = ((lib.instruments[iid].get("original_citation") or {}).get("doi", "") if iid in lib.instruments
                     else plan_model.normalize_doi(pub.get("doi") or ""))

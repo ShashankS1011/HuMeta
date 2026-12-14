@@ -429,15 +429,22 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
         scales.setdefault(sid, points)
         return sid
 
+    per_construct: dict[str, int] = {}
+    for m in measures.values():
+        per_construct[m["construct"]] = per_construct.get(m["construct"], 0) + 1
+    links: dict[str, dict] = {}  # measure -> its published instrument (each item carries its own)
     for name, m in measures.items():
         construct = m["construct"] or name
         ref = m["reference"]
-        study["measure_references"][construct] = ref
+        study["measure_references"][name] = ref
         doi = is_doi(ref)
         if doi and doi.lower() in doi_to_library:
-            study["shared_instruments"][construct] = doi_to_library[doi.lower()]
+            links[name] = {"instrument_id": doi_to_library[doi.lower()]}
+            if per_construct.get(m["construct"]) == 1:  # one measure: the construct's instrument
+                study["shared_instruments"][construct] = doi_to_library[doi.lower()]
         elif doi:
-            study["instrument_dois"][construct] = {"doi": doi, "name": name}
+            links[name] = {"instrument_doi": doi, "instrument_name": name}
+            study["instrument_dois"][name] = {"doi": doi, "name": name}
     out = []
     for r in rows:
         r = dict(r)
@@ -473,6 +480,7 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
                     r["notes"] = "Free text. Review before sharing: free text can identify people."
                 ref = m.get("reference", "")
                 r["source"] = "" if ref.upper() == THIS_STUDY else (c["measure"] if is_doi(ref) else ref)
+                r.update(links.get(c["measure"]) or {})
                 if str(c["number"]).strip().isdigit():
                     study["item_numbers"][r["original"]] = int(str(c["number"]).strip())
             elif kind in DERIVED_KINDS:

@@ -418,7 +418,8 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
     study["measure_scores"] = st.session_state.get(K + "measure_scores", {})
     study["shared_constructs"] = {g: c for g, c in st.session_state.get(K + "shared", {}).items() if c}
     study["shared_instruments"] = {g: i for g, i in st.session_state.get(K + "instruments", {}).items() if i}
-    study["instrument_dois"] = {g: d for g, d in st.session_state.get(K + "idois", {}).items() if d.get("doi")}
+    study["instrument_dois"] = {**st.session_state.get(K + "template_dois", {}),
+                                **{g: d for g, d in st.session_state.get(K + "idois", {}).items() if d.get("doi")}}
     study["item_numbers"] = {o: n for o, n in st.session_state.get(K + "items", {}).items() if n}
     study["scale_anchors"] = st.session_state.get(K + "anchors", {})
 
@@ -676,8 +677,7 @@ def _load_template_answers(extra: dict, lib) -> None:
         edits.setdefault(g, {"name": g, "question": ""})["definition"] = definition
     for g, iid in extra["shared_instruments"].items():
         ss[K + "instrument_" + g] = iid
-    for g, pub in extra["instrument_dois"].items():
-        ss[f"{K}idoi_{g}"], ss[f"{K}iname_{g}"] = pub["doi"], pub["name"]
+    ss[K + "template_dois"] = extra["instrument_dois"]  # by measure; each item also carries its own
     ss.setdefault(K + "items", {}).update(extra["item_numbers"])
     ss[K + "custom_scales"] = extra["custom_scales"]
     ss[K + "references"] = extra["measure_references"]
