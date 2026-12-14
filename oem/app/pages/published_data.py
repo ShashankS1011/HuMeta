@@ -335,8 +335,23 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
                 format_func=lambda i: "No, or not in the Library" if i is None else (
                     lib.instruments[i].get("name", i) + (f" ({lib.instruments[i]['acronym']})" if lib.instruments[i].get("acronym") else "")
                     + (" ✓ measures this construct" if i in measuring else "")))
+            idois = st.session_state.setdefault(K + "idois", {})
+            if not instruments[g]:  # a published instrument not in the Library: linked by its DOI
+                d1, d2 = st.columns(2)
+                doi = d1.text_input("Not in the Library? Its DOI, if it's published", key=f"{K}idoi_{g}",
+                                    placeholder="10.1177/0013916508318748",
+                                    help="Studies that give the same DOI are linked, even before the instrument is "
+                                         "added to the Library.")
+                iname = d2.text_input("Its name", key=f"{K}iname_{g}", value=next((s for s in sources if s), ""))
+                found = PD.find_dois(doi.replace("https://doi.org/", " ").replace("doi:", " ")) if doi.strip() else []
+                if doi.strip() and not found:
+                    d1.warning("That isn't a DOI (it starts with 10.).")
+                idois[g] = {"doi": found[0], "name": iname} if found else {}
+            else:
+                idois.pop(g, None)
             links = ([f"`humeta:construct:{shared[g]}`"] if shared[g] else []) + (
-                [f"`humeta:instrument:{instruments[g]}`"] if instruments[g] else [])
+                [f"`humeta:instrument:{instruments[g]}`"] if instruments[g] else []) + (
+                [f"`humeta:instrument-doi:{idois[g]['doi'].lower()}`"] if (idois.get(g) or {}).get("doi") else [])
             if links:
                 st.caption("Connects through " + " and ".join(links) + ". These keywords go on your deposit (see the "
                            "steps after the download).")
@@ -357,6 +372,7 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
     study["construct_definitions"] = st.session_state.get(K + "defs", {})
     study["shared_constructs"] = {g: c for g, c in st.session_state.get(K + "shared", {}).items() if c}
     study["shared_instruments"] = {g: i for g, i in st.session_state.get(K + "instruments", {}).items() if i}
+    study["instrument_dois"] = {g: d for g, d in st.session_state.get(K + "idois", {}).items() if d.get("doi")}
     study["item_numbers"] = {o: n for o, n in st.session_state.get(K + "items", {}).items() if n}
     study["scale_anchors"] = st.session_state.get(K + "anchors", {})
 
@@ -487,9 +503,11 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
                     "Which instrument (in the Library)?", options, index=options.index(linked) if linked in options else 0,
                     key=f"{K}ci_inst_{sec['group']}", format_func=lambda i: "Not in the Library" if i is None else names[i])
                 if not entry["instrument_id"]:
-                    entry["instrument_name"] = c2.text_input("Its name", key=f"{K}ci_iname_{sec['group']}",
-                                                             value=next((c["source"] for c in sec["columns"] if c["source"]), ""))
-                    entry["doi"] = c3.text_input("DOI", key=f"{K}ci_idoi_{sec['group']}")
+                    entry["instrument_name"] = c2.text_input(
+                        "Its name", key=f"{K}ci_iname_{sec['group']}", value=sec["linked_doi"].get("name") or
+                        next((c["source"] for c in sec["columns"] if c["source"]), ""))
+                    entry["doi"] = c3.text_input("DOI", key=f"{K}ci_idoi_{sec['group']}",
+                                                 value=sec["linked_doi"].get("doi", ""))
             ownership[sec["group"]] = entry
     rec = CI.contribution(rows, study, {"name": name, "acronym": acronym, "method": method,
                                         "description": description}, ownership, lib)

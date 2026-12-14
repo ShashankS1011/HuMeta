@@ -743,6 +743,9 @@ def profile_constructs(plan: dict) -> list[dict]:
         if entry and m.get("kind") == "instrument" and not entry["instrument_id"]:
             entry.update({"instrument_id": m.get("instrument_id"), "version_id": m.get("version_id"),
                           "dimension_id": m.get("dimension_id")})
+        elif entry and m.get("kind") == "published" and m.get("doi") and not entry.get("instrument_doi"):
+            # a published instrument not in the Library: linked to other studies by its DOI
+            entry.update({"instrument_doi": m["doi"], "instrument_name": (m.get("label") or "").strip() or None})
     return list(out.values())
 
 
@@ -793,6 +796,8 @@ def merge_profile_constructs(existing: list[dict], plan: dict) -> tuple[list[dic
                 current[k] = entry[k]
         if not current.get("instrument_id") and entry.get("instrument_id"):
             current.update({k: entry[k] for k in ("instrument_id", "version_id", "dimension_id")})
+        if not current.get("instrument_doi") and entry.get("instrument_doi"):
+            current.update({k: entry.get(k) for k in ("instrument_doi", "instrument_name")})
     return merged, added
 
 

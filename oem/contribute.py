@@ -91,7 +91,9 @@ def sections(rows: list[dict], study: dict) -> list[dict]:
             continue
         sec = out.setdefault(g, {"group": g, "question": r.get("group_question", ""), "kind": r.get("kind"),
                                  "scale": r.get("scale", ""), "columns": [], "linked_instrument":
-                                 (study.get("shared_instruments") or {}).get(g), "construct_id":
+                                 (study.get("shared_instruments") or {}).get(g),
+                                 "linked_doi": ((study.get("instrument_dois") or {}).get(g) or {}),
+                                 "construct_id":
                                  (study.get("shared_constructs") or {}).get(g)})
         sec["columns"].append({"original": r["original"], "name": r["name"], "label": r["label"],
                                "text": r.get("item_text", ""), "item_number": (study.get("item_numbers") or {})
@@ -100,7 +102,8 @@ def sections(rows: list[dict], study: dict) -> list[dict]:
 
 
 def default_ownership(sec: dict) -> str:
-    return "published" if sec.get("linked_instrument") or any(c["source"] for c in sec["columns"]) else "own"
+    return "published" if sec.get("linked_instrument") or (sec.get("linked_doi") or {}).get("doi") or \
+        any(c["source"] for c in sec["columns"]) else "own"
 
 
 def privacy_flags(texts: list[str]) -> list[str]:
@@ -154,8 +157,8 @@ def contribution(rows: list[dict], study: dict, info: dict, ownership: dict[str,
             linked = o.get("instrument_id") or sec.get("linked_instrument")
             published.append({"section": sec["group"], "instrument_id": linked if linked in lib.instruments else None,
                               "instrument_name": (lib.instruments.get(linked) or {}).get("name") or o.get("instrument_name")
-                              or next((c["source"] for c in sec["columns"] if c["source"]), ""),
-                              "doi": o.get("doi", ""), "columns": len(sec["columns"]),
+                              or sec["linked_doi"].get("name") or next((c["source"] for c in sec["columns"] if c["source"]), ""),
+                              "doi": o.get("doi") or sec["linked_doi"].get("doi", ""), "columns": len(sec["columns"]),
                               "item_numbers": [c["item_number"] for c in sec["columns"] if c["item_number"]]})
             if not (linked in lib.instruments):
                 needs.append(f"Section '{sec['group']}' is from a published instrument not in the Library "

@@ -58,6 +58,12 @@ metadata is shared:
   renamed to the HuMeta names (made in your session, nothing kept). Sharing
   that copy makes the files match too, not just the metadata.
 
+**Published instruments not in the Library** are linked by their DOI: choose
+"No, or not in the Library", then give the instrument's DOI and name. Studies
+that give the same DOI are linked (keyword `humeta:instrument-doi:...`), in
+Module 6 and on the Library website, even before the instrument is added. When
+it is added, its Library record takes over the link automatically.
+
 Each link becomes a keyword for your deposit (`humeta:construct:...`,
 `humeta:instrument:...`), which is how the HuMeta Library and Module 6 find
 related data. You also name the points

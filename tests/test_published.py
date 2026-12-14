@@ -367,3 +367,26 @@ def test_reads_word_and_text_instruments():
                                         '<w:p><w:r><w:t>To relax &amp; unwind</w:t></w:r></w:p></w:body></w:document>')
     assert P.document_text("survey.docx", buf.getvalue()).split("\n")[:2] == ["Why do you go outside?", "To relax & unwind"]
     assert P.document_text("protocol.txt", b"Q1. Tell me about...") == "Q1. Tell me about..."
+
+
+def test_published_instruments_not_in_the_library_link_studies_by_doi(lib):
+    """Two studies used the Nature Relatedness Scale, which isn't in the Library: its DOI links them."""
+    from oem import datasets
+    records = []
+    for header in ("NR_13.AffectEnvir", "NR_99.Other"):
+        df = table().rename(columns={"NR_3.Wildlife": header})
+        rows = P.suggest(df, PAPER, lib)
+        for r in rows:
+            if r["original"] == header:
+                r["construct"] = "Nature relatedness"
+        s = study()
+        s["instrument_dois"] = {"Nature relatedness": {"doi": "https://doi.org/10.1177/0013916508318748",
+                                                       "name": "Nature Relatedness Scale"}}
+        files = P.build_package(rows, s, lib)
+        records.append(json.loads(files["humeta.json"]))
+        assert "humeta:instrument-doi:10.1177/0013916508318748" in files["START-HERE.md"].decode()
+    nr = next(c for c in records[0]["study"]["constructs"] if c.get("label") == "Nature relatedness")
+    assert nr["instrument_doi"] == "10.1177/0013916508318748" and nr["instrument_name"] == "Nature Relatedness Scale"
+    index = {"datasets": [{"id": "other", "title": "B", "instrument_dois": ["10.1177/0013916508318748"]}]}
+    match = datasets.related(index, records[0])
+    assert match and "published instrument (by DOI)" in match[0].reasons[0]

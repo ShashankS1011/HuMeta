@@ -870,6 +870,12 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
             for c in rec["study"]["constructs"]:
                 if (c.get("label") or "") == label:
                     c.update({"instrument_id": iid, "version_id": None, "dimension_id": None})
+    for label, pub in (study.get("instrument_dois") or {}).items():  # published instruments not in the Library
+        doi = plan_model.normalize_doi(pub.get("doi") or "")
+        if doi and not (study.get("shared_instruments") or {}).get(label):
+            for c in rec["study"]["constructs"]:
+                if (c.get("label") or "") == label:
+                    c.update({"instrument_doi": doi, "instrument_name": (pub.get("name") or "").strip() or None})
 
     book = plan_model.build_codebook(lib, pl)
     wanted = {r["name"]: r for r in included(rows)}

@@ -63,8 +63,8 @@ VARIABLES_PAGE_URL = LIBRARY_SITE_URL + "variables/"
 DATASETS_PAGE_URL = LIBRARY_SITE_URL + "datasets/"
 
 #: How much each kind of shared link counts when ranking related datasets
-WEIGHTS = {"instruments": 3, "constructs": 2, "frameworks": 2, "disciplines": 1, "education_levels": 1}
-REASONS = {"instruments": "instrument", "constructs": "construct", "frameworks": "theory",
+WEIGHTS = {"instruments": 3, "instrument_dois": 3, "constructs": 2, "frameworks": 2, "disciplines": 1, "education_levels": 1}
+REASONS = {"instruments": "instrument", "instrument_dois": "published instrument (by DOI)", "constructs": "construct", "frameworks": "theory",
            "disciplines": "discipline", "education_levels": "education level"}
 
 
@@ -79,6 +79,7 @@ def study_links(record: dict | None) -> dict[str, list[str]]:
 
     return {
         "instruments": unique(c.get("instrument_id") for c in constructs),
+        "instrument_dois": unique((c.get("instrument_doi") or "").lower() for c in constructs),
         "versions": unique(c.get("version_id") for c in constructs),
         "constructs": unique(c.get("construct_id") for c in constructs),
         "frameworks": unique((study.get("design") or {}).get("frameworks") or []),
@@ -91,6 +92,7 @@ def linking_keywords(record: dict | None) -> list[str]:
     """The HuMeta keywords to add to a deposit, e.g. ``humeta:instrument:gci``."""
     links = study_links(record)
     out = [f"humeta:instrument:{x}" for x in links["instruments"]]
+    out += [f"humeta:instrument-doi:{x}" for x in links["instrument_dois"]]
     out += [f"humeta:version:{x}" for x in links["versions"]]
     out += [f"humeta:construct:{x}" for x in links["constructs"]]
     out += [f"humeta:framework:{x}" for x in links["frameworks"]]
@@ -138,7 +140,7 @@ def related(index: dict | None, record: dict | None, limit: int = 25) -> list[Ma
             if shared:
                 score += weight * len(shared)
                 reasons.append(f"{len(shared)} {REASONS[kind]}{'s' if len(shared) != 1 else ''}")
-                specific = specific or kind in ("instruments", "constructs", "frameworks")
+                specific = specific or kind in ("instruments", "instrument_dois", "constructs", "frameworks")
         if specific:
             matches.append(Match(ds, score, reasons))
     matches.sort(key=lambda m: (-m.score, (m.dataset.get("title") or "").lower()))

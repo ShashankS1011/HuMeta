@@ -141,13 +141,16 @@ def _find_variables() -> None:
     lib = library()
     present_c = sorted({v["construct_id"] for v in cat["variables"] if v["construct_id"]},
                        key=lambda c: lib.constructs.get(c, {}).get("label", c))
-    present_i = sorted({v["instrument_id"] for v in cat["variables"] if v["instrument_id"]},
-                       key=lambda i: lib.instruments.get(i, {}).get("name", i))
+    doi_names = {CAT.instrument_key(v): f"{v.get('instrument_name') or v['instrument_doi']} (not in the Library)"
+                 for v in cat["variables"] if v.get("instrument_doi")}
+    present_i = sorted({CAT.instrument_key(v) for v in cat["variables"] if CAT.instrument_key(v)},
+                       key=lambda i: lib.instruments.get(i, {}).get("name") or doi_names.get(i, i))
     c1, c2, c3 = st.columns(3)
     construct = c1.selectbox("Construct", [""] + present_c, key="m6v_construct",
                              format_func=lambda c: "Any" if not c else lib.constructs.get(c, {}).get("label", c))
     instrument = c2.selectbox("Instrument", [""] + present_i, key="m6v_instrument",
-                              format_func=lambda i: "Any" if not i else lib.instruments.get(i, {}).get("name", i))
+                              format_func=lambda i: "Any" if not i else lib.instruments.get(i, {}).get("name")
+                              or doi_names.get(i, i))
     text = c3.text_input("Search names, labels, wording", key="m6v_text")
     std = st.checkbox("Also show demographic and standard variables (age, race and ethnicity, ...)", value=True,
                       key="m6v_std")
@@ -165,7 +168,8 @@ def _find_variables() -> None:
         "Pick": False, "Variable": v["variable"], "Label": v["label"],
         "Construct": v["construct"] or (lib.constructs.get(v["construct_id"], {}).get("label", "") if v["construct_id"] else "")
                      or ("Standard variable" if v["standard"] else ""),
-        "Instrument": lib.instruments.get(v["instrument_id"], {}).get("name", "") if v["instrument_id"] else "",
+        "Instrument": lib.instruments.get(v["instrument_id"], {}).get("name", "") if v["instrument_id"] else
+                      doi_names.get(CAT.instrument_key(v), ""),
         "Values": v["values"], "Wording": v["item_wording"], "Dataset": titles.get(v["dataset"], v["dataset"]),
         "Access": cat["datasets"][v["dataset"]]["access"], "key": CAT.variable_key(v)} for v in found[:2000]])
     st.caption(f"{len(found)} variable(s) in {len({v['dataset'] for v in found})} dataset(s).")
