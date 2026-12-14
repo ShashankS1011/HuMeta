@@ -60,6 +60,11 @@ WHAT_TO_UPLOAD = [
     ("Your data file", "required",
      "CSV or Excel (.xlsx), one row per participant (or per unit, such as a drawing or a school), with the column "
      "names in the first row. Excel files can have several sheets; you choose the one to describe."),
+    ("The survey, interview protocol, or other instrument", "strongly recommended",
+     "What participants actually saw or were asked: the questionnaire (a PDF or Word export from Qualtrics or "
+     "Google Forms is fine), the interview or observation protocol, or the coding scheme. HuMeta reads the questions "
+     "and their answer options from it, so it can tell which columns answer the same question (for example, a "
+     "\"Why do you do these activities?\" list) and record the wording exactly."),
     ("The paper or report", "recommended",
      "A PDF of the article, preprint, draft, thesis, or report, or the survey itself: published or not. HuMeta looks "
      "in it for the wording of your items, the scales they came from, and the article's DOI. Without it, you type the "
@@ -133,6 +138,100 @@ def unique_headers(columns) -> list[str]:
         name = name or "Unnamed"
         seen[name] = seen.get(name, 0) + 1
         out.append(name if seen[name] == 1 else f"{name} ({seen[name]})")
+    return out
+
+
+DOCUMENT_TYPES = ["pdf", "docx", "txt", "md"]
+
+
+def document_text(filename: str, data: bytes) -> str:
+    """The text of a PDF, Word (.docx), or plain-text file ('' if none can be read)."""
+    name = (filename or "").lower()
+    if name.endswith(".pdf"):
+        return paper_text(data)
+    if name.endswith(".docx"):
+        try:
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                xml = z.read("word/document.xml").decode("utf-8", errors="replace")
+        except Exception:  # noqa: BLE001 - not a readable Word file
+            return ""
+        xml = re.sub(r"</w:p>|<w:br/>|<w:tab/>", "\n", xml)
+        text = re.sub(r"<[^>]+>", "", xml)
+        return re.sub(r"&amp;", "&", re.sub(r"&lt;", "<", re.sub(r"&gt;", ">", re.sub(r"&quot;", '"', text))))
+    return data.decode("utf-8-sig", errors="replace")
+
+
+def group_question(text: str, labels: list[str]) -> str:
+    """The question a group of answer options belongs to, from the survey: the last question (a sentence ending in
+    '?', or an instruction ending in ':') just before the options appear together. '' if not found."""
+    flat = re.sub(r"[ \t]+", " ", text or "")
+    low = flat.lower()
+    spots = []
+    for label in labels:
+        word = re.sub(r"\s*\(\d+\)$", "", label).strip().lower()
+        if len(word) < 3 or word.startswith("other"):
+            continue
+        at = low.find(word)
+        if at >= 0:
+            spots.append(at)
+    if len(spots) < 2:
+        return ""
+    spots.sort()
+    first = spots[len(spots) // 2] if spots[-1] - spots[0] > 3000 else spots[0]  # ignore stray mentions elsewhere
+    before = flat[max(0, first - 600):first]
+    found = list(re.finditer(r"([A-Z0-9][^?:\n]{8,250}[?:])", before))
+    return re.sub(r"\s+", " ", found[-1].group(1)).strip() if found else ""
+
+
+def group_summary(rows: list[dict]) -> list[dict]:
+    """The groups of columns (by construct), in file order, with the columns they cover: for the page's group table."""
+    out: dict[str, dict] = {}
+    for r in included(rows):
+        g = r.get("construct") or ""
+        if not g or g == "Standard variable":
+            continue
+        entry = out.setdefault(g, {"group": g, "letters": [], "labels": [], "question": r.get("group_question", "")})
+        entry["letters"].append(r["column"])
+        entry["labels"].append(r["label"])
+    for entry in out.values():
+        entry["columns"] = _ranges(entry["letters"])
+        entry["count"] = len(entry["letters"])
+    return list(out.values())
+
+
+def _ranges(letters: list[str]) -> str:
+    def num(c):
+        n = 0
+        for ch in c:
+            n = n * 26 + ord(ch) - 64
+        return n
+    nums = sorted(num(c) for c in letters)
+    parts, start = [], nums[0] if nums else None
+    for a, b in zip(nums, nums[1:] + [None]):
+        if b != a + 1:
+            parts.append(column_letter(start - 1) + ("" if a == start else f"–{column_letter(a - 1)}"))
+            start = b
+    return ", ".join(parts)
+
+
+def apply_groups(rows: list[dict], edits: dict[str, dict]) -> list[dict]:
+    """Rename groups and set their question, for every column in them (a copy). ``edits``: old name -> {name, question}.
+
+    A checklist option with no wording of its own gets the question and its option: "Why do you ...? [To relax]"."""
+    out = []
+    for r in rows:
+        r = dict(r)
+        e = edits.get(r.get("construct") or "")
+        if e:
+            if (e.get("name") or "").strip():
+                r["construct"] = e["name"].strip()
+            q = (e.get("question") or "").strip()
+            if q:
+                r["group_question"] = q
+                if not (r.get("item_text") or "").strip() or r.get("item_text_from_group"):
+                    r["item_text"] = f"{q} [{r['label']}]" if r.get("kind") == "binary" else q
+                    r["item_text_from_group"] = True
+        out.append(r)
     return out
 
 
@@ -360,6 +459,20 @@ def suggest(df: pd.DataFrame, text: str = "", lib: Library | None = None) -> lis
             "standard": standard,
         })
     split_checklists(rows)
+    if text:  # a checklist's question, from the survey or paper, names its group
+        by_group: dict[str, list[dict]] = {}
+        for r in rows:
+            if r.get("kind") == "binary" and r["construct"] and r["construct"] != "Standard variable":
+                by_group.setdefault(r["construct"], []).append(r)
+        for g, members in by_group.items():
+            q = group_question(text, [m["original"] for m in members])
+            if q:
+                for m in members:
+                    m["group_question"] = q
+                    if g.startswith("Checklist or codes"):
+                        m["construct"] = q.rstrip("?:").strip()[:70]
+                    if not m.get("item_text"):
+                        m["item_text"], m["item_text_from_group"] = f"{q} [{m['label']}]", True
     name_other_columns(rows)
     return rows
 

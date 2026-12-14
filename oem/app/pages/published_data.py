@@ -88,20 +88,32 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.caption("Other sheets (" + ", ".join(s for s in sheets if s != sheet) + "): describe them in the README, or "
                    "come back and choose them here.")
 
-    st.header("Step 2 · The paper or report")
-    st.caption("Not published yet? Use a draft, thesis chapter, report, or the survey itself: anything with the item "
-               "wording. Or skip this step and type the wording in Step 4.")
+    st.header("Step 2 · How the data were collected, and the paper")
+    st.markdown("**The survey, interview protocol, or other instrument** is what participants saw or were asked. It "
+                "is the best source for the exact wording of each question and its answer options, and it tells "
+                "HuMeta which columns answer the same question (for example, columns E to S might all be options for "
+                "*\"Why do you do these activities?\"*). A PDF or Word export from Qualtrics or Google Forms is fine.")
+    instruments = st.file_uploader("Survey, interview protocol, or coding scheme (PDF, Word, or text; strongly "
+                                   "recommended; you can add several)", type=PD.DOCUMENT_TYPES,
+                                   accept_multiple_files=True, key=K + "instrument")
+    instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or [])
+    st.caption("Not published yet? For the paper, use a draft, thesis chapter, or report, or skip it.")
     paper = st.file_uploader("Paper or report (PDF, recommended)", type=["pdf"], key=K + "paper")
-    text = PD.paper_text(paper.getvalue()) if paper else ""
-    pasted = st.text_area("No PDF, or a scanned one? Paste the item wording here instead (optional): for example, the "
-                          "table listing your survey items.", key=K + "pasted", height=100)
-    text = (text + "\n" + pasted).strip()
-    facts = PD.paper_facts(text)
-    if paper and not PD.paper_text(paper.getvalue()).strip():
-        st.warning("HuMeta couldn't read text from that PDF (it may be scanned). Paste the item wording above.")
-    elif text:
+    paper_only = PD.paper_text(paper.getvalue()) if paper else ""
+    pasted = st.text_area("Scanned files, or nothing to upload? Paste the questions and answer options here instead "
+                          "(optional).", key=K + "pasted", height=100)
+    text = "\n".join(t for t in (instrument_text, paper_only, pasted) if t).strip()
+    facts = PD.paper_facts("\n".join(t for t in (paper_only, pasted) if t))
+    if paper and not paper_only.strip():
+        st.warning("HuMeta couldn't read text from the paper's PDF (it may be scanned). Paste the wording above.")
+    if instruments and not instrument_text.strip():
+        st.warning("HuMeta couldn't read text from the instrument (it may be scanned). Paste the questions above.")
+    if text:
         found = len(PD.candidate_items(text))
-        st.caption(f"Found {found} sentence(s) that read like survey items and {len(facts['dois'])} DOI(s).")
+        st.caption(f"Found {found} sentence(s) that read like survey items and {len(facts['dois'])} DOI(s) in the paper.")
+    if not instruments:
+        st.info("No instrument uploaded: HuMeta will group columns by their names only, and you'll type question "
+                "wording in Step 4.")
 
     lib = library()
     sig = hashlib.sha1(data + sheet.encode() + text.encode()).hexdigest()
@@ -112,9 +124,16 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.header("Step 3 · About the dataset")
     study = _study_form(facts, len(people))
 
-    st.header("Step 4 · Check every column")
+    st.header("Step 4 · Check the groups, then every column")
+    st.subheader("4a · Groups of columns")
+    st.markdown("Columns that belong together, such as the answer options to one question or the items of one scale, "
+                "form a **group** (a construct). **Give each group a clear name** and the **question** participants "
+                "were asked. Every column in the group gets them.")
+    edits = _group_table(st.session_state[K + "rows"])
+    st.session_state[K + "rows_grouped"] = PD.apply_groups(st.session_state[K + "rows"], edits)
+    st.subheader("4b · Every column")
     st.markdown(
-        "Each row is one column of your file with HuMeta's proposal. **Change anything that's wrong.** Untick "
+        "Each row is one column of your file with HuMeta's proposal, with its group. **Change anything that's wrong.** Untick "
         "*Include* for columns you won't share (names, emails, scratch columns).\n\n"
         "* **name**: the HuMeta variable name: lowercase, letters, numbers and underscores, at most 32 characters.\n"
         "* **construct**: what the column measures. Columns with the same construct are grouped; rename groups to "
@@ -126,7 +145,7 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         "* **sensitivity**: `quasi_identifier` for things that could identify someone when combined (age, race, "
         "major, free text); `direct_identifier` for names, emails or student numbers (don't share these).")
     # the proposals stay fixed in session state; the table keeps the researcher's edits on top of them
-    rows = _review_table(st.session_state[K + "rows"], lib)
+    rows = _review_table(st.session_state[K + "rows_grouped"], lib)
     _groups_and_scales(rows, study, lib)
     _same_items(rows, study, lib)
     rows = PD.standardize(rows, study, lib)  # shared names for instrument items and items matched in the catalog
@@ -211,8 +230,17 @@ def _study_form(facts: dict, n_rows: int) -> dict:
     dataset_doi = c1.text_input("Dataset DOI (if it has one)", key=K + "ddoi", placeholder="10.17613/...")
     paper_doi = c2.text_input("Paper DOI (if published)", value=facts.get("doi", ""), key=K + "pdoi")
     others = [d for d in facts.get("dois", []) if d not in (paper_doi, dataset_doi)]
-    sources = st.multiselect("DOIs of scales or works the data draw on (found in the paper)", others, default=[],
-                             key=K + "sources")
+    typed = st.text_area("DOIs of instruments, scales, or other works the data draw on, one per line. HuMeta added the "
+                         "ones it found in the paper: delete any that don't apply, and add others.",
+                         value="\n".join(others), key=K + "sources", height=110,
+                         placeholder="10.1016/j.jenvp.2004.10.001\nhttps://doi.org/10.1177/0013916508318748")
+    sources, bad = [], []
+    for line in (typed or "").splitlines():
+        if line.strip():
+            found = PD.find_dois(line.replace("https://doi.org/", " ").replace("doi:", " "))
+            (sources.extend(found) if found else bad.append(line.strip()))
+    if bad:
+        st.warning("Not a DOI (a DOI starts with 10., e.g. 10.1080/13504622.2026.2708244): " + "; ".join(bad[:5]))
     description = st.text_area("Short description of the data", key=K + "desc", height=80)
     keywords = st.text_input("Keywords, separated by commas", key=K + "kw")
     c1, c2 = st.columns(2)
@@ -252,7 +280,7 @@ def _review_table(rows: list[dict], lib) -> list[dict]:
     scales = sorted(set(lib.scales) | {f"likert{k}" for k in range(3, 8)} | {"present01", ""})
     edited = st.data_editor(
         pd.DataFrame(rows), key=K + "table", hide_index=True, use_container_width=True, num_rows="fixed",
-        column_order=["include", "column", "original", "observed", "name", "label", "construct", "scale", "item_text",
+        column_order=["include", "column", "original", "construct", "name", "label", "observed", "scale", "item_text",
                       "source", "sensitivity", "notes"],
         disabled=["column", "original", "observed"],
         column_config={
@@ -260,6 +288,7 @@ def _review_table(rows: list[dict], lib) -> list[dict]:
             "column": st.column_config.TextColumn("Col", width="small"),
             "original": st.column_config.TextColumn("Original header"),
             "observed": st.column_config.TextColumn("What's in it"),
+            "construct": st.column_config.TextColumn("group (construct)"),
             "scale": st.column_config.SelectboxColumn("scale", options=scales),
             "sensitivity": st.column_config.SelectboxColumn("sensitivity", options=list(PD.SENSITIVITY)),
             "item_text": st.column_config.TextColumn("item_text", width="large"),
@@ -497,3 +526,24 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
                 st.info(f"Next: deposit the instrument file itself in the [HuMeta Instrument Library collection]"
                         f"({CI.INSTRUMENT_COLLECTION_URL}) on Knowledge Commons, with the license {CI.LICENSE}. That "
                         "gives it a DOI to cite; maintainers add the link to its Library page.")
+
+
+def _group_table(rows: list[dict]) -> dict[str, dict]:
+    """One row per group: its columns, a name and the question asked. Returns old name -> {name, question}."""
+    groups = PD.group_summary(rows)
+    if not groups:
+        return {}
+    table = pd.DataFrame([{"Columns": g["columns"], "How many": g["count"],
+                           "Examples": ", ".join(g["labels"][:3]) + (" ..." if g["count"] > 3 else ""),
+                           "Group name": g["group"], "Question asked": g["question"]} for g in groups])
+    edited = st.data_editor(table, key=K + "groups", hide_index=True, use_container_width=True, num_rows="fixed",
+                            disabled=["Columns", "How many", "Examples"],
+                            column_config={"Group name": st.column_config.TextColumn(width="medium"),
+                                           "Question asked": st.column_config.TextColumn(width="large")})
+    unnamed = [g for g, n in zip(groups, edited["Group name"]) if str(n).startswith("Checklist or codes")]
+    if unnamed:
+        st.caption("✏️ Groups still called *Checklist or codes* need a name: say what they are, for example "
+                   "*Outdoor motivations* or *Campus features drawn*.")
+    return {g["group"]: {"name": str(n or "").strip(), "question": str(q or "").strip()}
+            for g, n, q in zip(groups, edited["Group name"], edited["Question asked"])
+            if str(n or "").strip() != g["group"] or str(q or "").strip() != (g["question"] or "")}
