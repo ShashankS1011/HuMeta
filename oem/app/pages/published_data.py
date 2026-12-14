@@ -21,6 +21,7 @@ import streamlit as st
 from oem import credit, notify
 from oem import profile as profile_model
 from oem import contribute as CI
+from oem import guided as G
 from oem import measures_template as MT
 from oem import published as PD
 from oem import recommend as R
@@ -85,74 +86,65 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                    "come back and choose them here.")
 
     st.header("Step 2 · Describe your measures")
-    st.markdown(
-        "HuMeta needs to know how your columns relate to what you measured:\n\n"
-        "> **Construct** → measured by a **Measure** (with its **Reference**: a DOI or citation, or *THIS STUDY* for "
-        "questions you wrote) → made of **Items** → each with **Response options**. A **Derived score** is calculated "
-        "from items, with a definition of how.\n\n"
-        "You lay this out in the **HuMeta measures template**, an Excel file with two sheets to fill in: **Measures** "
-        "(each construct, its definition, the measure used, its kind, and its reference) and **Items** (every column "
-        "of your data, already listed: pick its measure, then give its wording and response options; scores and "
-        "themes say how they are calculated). HuMeta fills in what it can first, so you correct rather than type.")
-    st.markdown("**Already have a document listing your constructs, measures, and items?** For example a table in "
-                "your paper, a codebook, or a measures appendix. Upload it and HuMeta fills the template from it.")
-    own = st.file_uploader("Your constructs, measures, and items document (optional: Word, Excel, CSV, PDF, or text)",
-                           type=["docx", "xlsx", "csv", "pdf", "txt", "md"], key=K + "own_doc")
-    own_text = PD.document_text(own.name, own.getvalue()) if own and not own.name.lower().endswith(
-        (".xlsx", ".csv")) else ""
-    own_doc = MT.read_document(own.name, own.getvalue(), own_text) if own else None
-    with st.expander("Optional: upload your survey, protocol, or paper too, so HuMeta can fill in more of the template",
-                     expanded=False):
-        instruments = st.file_uploader("Survey, interview protocol, or coding scheme (PDF, Word, or text)",
-                                       type=PD.DOCUMENT_TYPES, accept_multiple_files=True, key=K + "instrument")
+    st.markdown("HuMeta reads your instrument, shows what it found one group of questions at a time, and asks a few "
+                "questions about each: what it measures, where it came from, its answer choices, and how its score is "
+                "determined.\n\n"
+                "> **Construct** → **Measure** (this study, or a published instrument) → **Items** → **Answer choices**, "
+                "plus how the measure's **score** is determined.")
+    instruments = st.file_uploader(
+        "Your instrument: a Qualtrics survey file (.qsf, most accurate), or a survey, interview protocol, or coding "
+        "scheme (PDF, Word, or text). Several files are fine.", type=["qsf"] + PD.DOCUMENT_TYPES,
+        accept_multiple_files=True, key=K + "instrument")
+    st.caption("Qualtrics: open the survey, then **Tools → Import/Export → Export Survey** to get the .qsf file. If your "
+               "data came from a Qualtrics export, its question row is used for wording too.")
+    with st.expander("Optional: the paper or report, or pasted questions", expanded=False):
         paper = st.file_uploader("Paper or report (PDF)", type=["pdf"], key=K + "paper")
         pasted = st.text_area("Or paste questions and answer options here", key=K + "pasted", height=80)
-    instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or [])
+    questions, qsf_problem = [], ""
+    for f in instruments or []:
+        if f.name.lower().endswith(".qsf"):
+            try:
+                questions += G.read_qsf(f.getvalue())
+            except ValueError as error:
+                qsf_problem = str(error)
+    if qsf_problem:
+        st.error(qsf_problem)
+    instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or []
+                                if not f.name.lower().endswith(".qsf"))
     paper_only = PD.paper_text(paper.getvalue()) if paper else ""
-    text = "\n".join(t for t in (instrument_text, paper_only, pasted, own_text) if t).strip()
+    text = "\n".join(t for t in (instrument_text, paper_only, pasted) if t).strip()
     facts = PD.paper_facts("\n".join(t for t in (paper_only, pasted) if t))
-    if (paper and not paper_only.strip()) or (instruments and not instrument_text.strip()):
+    if (paper and not paper_only.strip()) or (instruments and not (instrument_text.strip() or questions)):
         st.warning("HuMeta couldn't read text from a file you uploaded (it may be scanned). Paste the wording instead.")
 
     lib = library()
-    sig = hashlib.sha1(data + sheet.encode() + text.encode()).hexdigest()
+    sig = hashlib.sha1(data + sheet.encode() + text.encode() + str(len(questions)).encode()).hexdigest()
+    observed = {c: sorted(set(people[c]) - {""}) for c in people.columns}
     if st.session_state.get(K + "sig") != sig:
         st.session_state[K + "sig"] = sig
         st.session_state[K + "suggested"] = PD.suggest(df, text, lib)
-    if own_doc is not None:
-        found = MT.match_document(st.session_state[K + "suggested"], own_doc)
-        if own_doc["items"] or own_doc["measures"]:
-            st.success(f"Read your document: {len(own_doc['constructs'])} construct(s), {len(own_doc['measures'])} "
-                       f"measure(s), {len(own_doc['items'])} item(s) or code(s). Matched {len(found)} of them to "
-                       "columns in your data. The template below is filled in from it; check the rest.")
-        else:
-            st.warning("HuMeta couldn't find constructs, measures, or items in that document. A table with a header "
-                       "row (Construct, Measure, Reference, Item, Response options) works best; or fill in the template "
-                       "directly.")
-    st.download_button("⬇️ Download your measures template (.xlsx)",
-                       MT.make_template(st.session_state[K + "suggested"], doc=own_doc,
-                                        observed={c: sorted(set(people[c]) - {""}) for c in people.columns}),
-                       file_name="HuMeta-measures-template.xlsx", key=K + "template_dl",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-    filled = st.file_uploader("Upload your filled-in measures template (.xlsx)", type=["xlsx"], key=K + "template")
-    if not filled:
-        st.info("⏸️ **Fill in the measures template to continue.** Download it above, fill in the Measures and Items sheets "
-                "(the *Start here* sheet explains them), and upload it here. Module 7 continues once it is uploaded.")
+        st.session_state[K + "cards"] = G.build_cards(st.session_state[K + "suggested"], questions,
+                                                      df.attrs.get("question_text"), observed)
+    suggested = st.session_state[K + "suggested"]
+
+    route = st.radio("How do you want to describe your measures?",
+                     ["Answer HuMeta's questions here", "Upload a filled-in measures template (.xlsx)"],
+                     key=K + "route", horizontal=True)
+    if route.startswith("Upload"):
+        template = _template_upload(suggested, observed)
+    else:
+        template = _guided(st.session_state[K + "cards"], suggested, observed)
+    if template is None:
+        st.info("⏸️ **Describe your measures to continue.** Module 7 continues once every group has its answers.")
         return
-    template, problems = MT.read_template(filled.getvalue())
-    if problems:
-        st.error("Please fix these in the template and upload it again:\n\n" + "\n".join(f"* {x}" for x in problems[:25])
-                 + (f"\n* ... and {len(problems) - 25} more" if len(problems) > 25 else ""))
-        return
-    tsig = hashlib.sha1(filled.getvalue() + sig.encode()).hexdigest()
+    tsig = hashlib.sha1(repr(template).encode() + sig.encode()).hexdigest()
     if st.session_state.get(K + "tsig") != tsig:
         st.session_state[K + "tsig"] = tsig
-        rows, extra = MT.apply_template(st.session_state[K + "suggested"], template, lib)
+        rows, extra = MT.apply_template(suggested, template, lib)
         st.session_state[K + "rows"] = rows
         _load_template_answers(extra, lib)
-    n = len(template["columns"])
-    st.success(f"Read the template: {len(template['constructs'])} construct(s), {len(template['measures'])} measure(s), "
-               f"{n} column(s). Check the result in Step 4.")
+    st.success(f"{len(template['constructs'])} construct(s), {len(template['measures'])} measure(s), "
+               f"{len(template['columns'])} column(s) described. Check the details in Step 4.")
 
     st.header("Step 3 · About the dataset")
     study = _study_form(facts, len(people))
@@ -684,3 +676,137 @@ def _load_template_answers(extra: dict, lib) -> None:
     ss[K + "methods"] = extra["data_collection_methods"]
     ss[K + "measure_methods"] = extra["measure_methods"]
     ss[K + "measure_scores"] = extra["measure_scores"]
+
+
+def _template_upload(suggested: list[dict], observed: dict) -> dict | None:
+    """The other route: download the measures template (pre-filled), fill it in, upload it."""
+    st.markdown("Fill in the **HuMeta measures template** (Excel): a **Measures** sheet (construct, definition, measure, "
+                "kind, reference, and how its score is determined) and an **Items** sheet (every column of your data, "
+                "already listed). Also the way to bring back answers you saved earlier.")
+    own = st.file_uploader("Optional: your own constructs, measures, and items document, to pre-fill the template "
+                           "(Word, Excel, CSV, PDF, or text)", type=["docx", "xlsx", "csv", "pdf", "txt", "md"],
+                           key=K + "own_doc")
+    own_doc = None
+    if own:
+        own_text = PD.document_text(own.name, own.getvalue()) if not own.name.lower().endswith((".xlsx", ".csv")) else ""
+        own_doc = MT.read_document(own.name, own.getvalue(), own_text)
+        found = MT.match_document(suggested, own_doc)
+        if own_doc["items"] or own_doc["measures"]:
+            st.success(f"Read your document: {len(own_doc['constructs'])} construct(s), {len(own_doc['measures'])} "
+                       f"measure(s), {len(own_doc['items'])} item(s) or code(s); matched {len(found)} to your columns.")
+        else:
+            st.warning("HuMeta couldn't find constructs, measures, or items in that document. A table with a header "
+                       "row (Construct, Measure, Reference, Item, Response options) works best.")
+    st.download_button("⬇️ Download the measures template (.xlsx)", MT.make_template(suggested, doc=own_doc, observed=observed),
+                       file_name="HuMeta-measures-template.xlsx", key=K + "template_dl",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    filled = st.file_uploader("Upload your filled-in measures template (.xlsx)", type=["xlsx"], key=K + "template")
+    if not filled:
+        return None
+    template, problems = MT.read_template(filled.getvalue())
+    if problems:
+        st.error("Please fix these in the template and upload it again:\n\n" + "\n".join(f"* {x}" for x in problems[:25])
+                 + (f"\n* ... and {len(problems) - 25} more" if len(problems) > 25 else ""))
+        return None
+    return template
+
+
+def _guided(cards_left: tuple, suggested: list[dict], observed: dict) -> dict | None:
+    """One card per group of questions, then the other columns, then a summary. Returns the template when complete."""
+    cards, leftovers = cards_left
+    p = _profile()
+    methods = [t["id"] for t in p.vocab("data_collection_method")]
+    method = st.selectbox("What kind of instrument is it? (the same list as Module 1)", methods, key=K + "g_method",
+                          format_func=lambda t: p.label("data_collection_method", t))
+    answers = st.session_state.setdefault(K + "answers", {})
+    candidates = G.score_candidates(leftovers)
+    done = 0
+    st.markdown(f"**HuMeta found {len(cards)} group(s) of questions in your data.** Answer each below.")
+    for n, card in enumerate(cards, 1):
+        a = answers.setdefault(card["id"], {"keep": [c["header"] for c in card["columns"]], "kind": card["kind"],
+                                            "options": card["options"], "source": "own"})
+        problems = G.card_problems(card, a)
+        first_open = bool(problems) and done == n - 1  # the first group still to answer
+        done += not problems
+        icon = "✅" if not problems else "✏️"
+        with st.expander(f"{icon} {n}. {card['title']}", expanded=first_open):
+            _card(card, a, candidates)
+            for issue in G.card_problems(card, a):
+                st.caption(f"• {issue}")
+    st.markdown(f"**{done} of {len(cards)} group(s) answered.**")
+    st.subheader("The other columns")
+    st.caption("Columns that aren't answers to these questions: the participant ID, demographics, survey metadata, "
+               "scores. Check what each is; columns marked *Leave out* aren't shared.")
+    moved = [c for card in cards for c in card["columns"] if c["header"] not in (answers.get(card["id"], {}).get("keep") or [])]
+    rest = leftovers + [{"header": c["header"], "letter": c["letter"], "kind": "Other", "why": "moved out of its group"}
+                        for c in moved]
+    chosen_scores = {a.get("score_column") for a in answers.values() if a.get("score_column")}
+    table = pd.DataFrame([{"Column": x["letter"], "Header": x["header"],
+                           "What is it?": "Score" if x["header"] in chosen_scores else x["kind"], "Why": x["why"]}
+                          for x in rest])
+    edited = st.data_editor(table, key=K + "g_rest", hide_index=True, use_container_width=True, num_rows="fixed",
+                            disabled=["Column", "Header", "Why"],
+                            column_config={"What is it?": st.column_config.SelectboxColumn(options=G.LEFTOVER_KINDS)})
+    rest_answers = dict(zip(edited["Header"], edited["What is it?"])) if len(table) else {}
+    if done < len(cards):
+        return None
+    template = G.to_template(cards, answers, leftovers, rest_answers, method)
+    st.subheader("Summary")
+    with st.container(border=True):
+        st.markdown(G.summary_markdown(template))
+    st.download_button("⬇️ Save these answers as a measures template (.xlsx)",
+                       G.template_workbook(template, suggested, observed), file_name="HuMeta-measures-template.xlsx",
+                       key=K + "g_save", mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                       help="Keep a copy, share it, edit it offline, or upload it later to pick up where you left off.")
+    return template
+
+
+def _card(card: dict, a: dict, candidates: list[str]) -> None:
+    """The questions for one group."""
+    key = f"{K}g_{card['id']}_"
+    if card.get("stem"):
+        st.markdown(f"*{card['stem']}*")
+    st.markdown("\n".join(f"- `{c['letter']}` **{c['header']}**" + (f": {c['text']}" if c["text"] and c["text"] != c["stem"]
+                                                                     else "") for c in card["columns"][:15])
+                + (f"\n- … and {len(card['columns']) - 15} more" if len(card["columns"]) > 15 else ""))
+    headers = [c["header"] for c in card["columns"]]
+    a["keep"] = st.multiselect("Do these belong together? Remove any that don't (they move to *The other columns*).",
+                               headers, default=[h for h in a.get("keep", headers) if h in headers], key=key + "keep")
+    if not a["keep"]:
+        return
+    c1, c2 = st.columns(2)
+    a["construct"] = c1.text_input("What do these measure? (the construct)", value=a.get("construct", ""),
+                                   key=key + "construct", placeholder="e.g. Love for ice cream")
+    a["measure"] = c2.text_input("Name of the measure (optional)", value=a.get("measure", ""), key=key + "measure",
+                                 placeholder="e.g. Love for Ice Cream Scale")
+    a["definition"] = st.text_input("What does the construct mean? (one sentence)", value=a.get("definition", ""),
+                                    key=key + "definition")
+    sources = list(G.SOURCES)
+    a["source"] = st.radio("Where did these questions come from?", sources, index=sources.index(a.get("source", "own")),
+                           format_func=G.SOURCES.get, horizontal=True, key=key + "source")
+    if a["source"] != "own":
+        a["reference"] = st.text_input("Its DOI or citation", value=a.get("reference", ""), key=key + "reference",
+                                       placeholder="10.1016/j.jenvp.2004.10.001")
+    kinds = G.GROUP_KINDS
+    a["kind"] = st.radio("What are they?", kinds, index=kinds.index(a.get("kind", "Item")) if a.get("kind") in kinds else 0,
+                         horizontal=True, key=key + "kind",
+                         help="Item: questions people answered. Code: categories applied when coding interviews, "
+                              "observations, drawings, or other work. Rubric criterion: scored at levels. Open response: "
+                              "free text.")
+    if a["kind"] in MT.OPTION_KINDS:
+        a["options"] = st.text_input("Answer choices (code = label; code = label)", value=a.get("options", ""),
+                                     key=key + "options", placeholder="1 = Strongly disagree; 2 = Disagree; ...")
+    scores = MT.SCORE_METHODS
+    a["score"] = st.selectbox("Is there an overall score? How is it determined?", [""] + scores,
+                              index=([""] + scores).index(a.get("score", "")) if a.get("score", "") in scores else 0,
+                              key=key + "score", format_func=lambda x: "Choose..." if not x else x)
+    if a["score"] and not a["score"].startswith("No overall"):
+        c1, c2 = st.columns([3, 2])
+        a["score_details"] = c1.text_input("How exactly? (reverse-scored items, factor model, how codes form themes)",
+                                           value=a.get("score_details", ""), key=key + "details")
+        options = [""] + candidates
+        a["score_column"] = c2.selectbox("Which column holds the score?", options,
+                                         index=options.index(a.get("score_column", "")) if a.get("score_column", "") in options else 0,
+                                         key=key + "score_column", format_func=lambda x: "None in my data" if not x else x)
+    else:
+        a["score_details"], a["score_column"] = "", ""

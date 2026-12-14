@@ -122,8 +122,19 @@ def read_table(filename: str, data: bytes) -> dict[str, pd.DataFrame]:
         df.columns = unique_headers(df.columns)
         df = df.loc[:, [not c.lower().startswith("unnamed:") or df.iloc[:, i].notna().any()
                         for i, c in enumerate(df.columns)]]
-        out[str(sheet)] = df.fillna("").astype(str)
+        df = df.fillna("").astype(str)
+        out[str(sheet)] = drop_qualtrics_rows(df)
     return out
+
+
+def drop_qualtrics_rows(df: pd.DataFrame) -> pd.DataFrame:
+    """A Qualtrics export has two rows under the column names: each question's text, then {"ImportId": ...}. Drop both,
+    keeping the question text as ``df.attrs["question_text"]`` (column name -> wording)."""
+    if len(df) >= 2 and any(str(v).startswith('{"ImportId"') for v in df.iloc[1].tolist()):
+        text = {c: str(v).strip() for c, v in zip(df.columns, df.iloc[0].tolist()) if str(v).strip()}
+        df = df.iloc[2:].reset_index(drop=True)
+        df.attrs["question_text"] = text
+    return df
 
 
 def unique_headers(columns) -> list[str]:
