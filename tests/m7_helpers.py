@@ -21,6 +21,7 @@ def fill_template(data: bytes, *, reference: str = "10.1177/0013916508318748", d
             row[1].value = row[1].value or f"What {row[0].value} means."
             row[3].value = row[3].value or "Survey or questionnaire"
             row[4].value = row[4].value or (reference if first else "THIS STUDY")
+            row[5].value = row[5].value or "Mean of items"
             first = False
     for row in wb["Items"].iter_rows(min_row=2):
         header, kind = row[1].value, row[4].value

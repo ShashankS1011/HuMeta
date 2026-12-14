@@ -61,7 +61,7 @@ def test_filled_template_becomes_the_metadata(lib):
     applied, extra = MT.apply_template(rows, template, lib)
     s = study()
     for k in ("construct_definitions", "instrument_dois", "shared_instruments", "item_numbers", "custom_scales",
-              "data_collection_methods"):
+              "data_collection_methods", "measure_scores"):
         s[k] = extra[k]
     files = P.build_package(applied, s, lib)
     d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
@@ -74,6 +74,7 @@ def test_filled_template_becomes_the_metadata(lib):
         record["resource"]["related"]
     assert any(c.get("definition", "").startswith("What ") for c in record["study"]["constructs"])
     assert "survey" in record["study"]["evidence"]["data_collection_methods"]
+    assert "## How measure scores are determined" in files["README.md"].decode() and "Mean of items" in files["README.md"].decode()
 
 
 def test_response_options_formats():
@@ -96,10 +97,10 @@ def _docx(rows):
 def test_reads_a_measures_table_from_word_and_fills_the_template(lib):
     from openpyxl import load_workbook
     data = _docx([
-        ["Construct", "Definition", "Measure", "Reference", "Item #", "Item", "Response options"],
+        ["Construct", "Definition", "Measure", "Reference", "Item #", "Item", "Response options", "Scoring"],
         ["Environmental connectedness", "Feeling part of nature.", "Connectedness to Nature Scale",
          "10.1016/j.jenvp.2004.10.001", "1", "I often feel a sense of oneness with the natural world around me.",
-         "1 = Strongly agree; 4 = Strongly disagree"],
+         "1 = Strongly agree; 4 = Strongly disagree", "Mean of the 14 items, 4 reverse-scored"],
         ["", "", "", "", "2", "I think of the natural world as a community to which I belong.", ""],
         ["Natural environment model", "Natural features drawn.", "Drawing codes", "THIS STUDY", "", "Code: River - a river or stream is drawn", "0 = Absent; 1 = Present"],
     ])
@@ -114,7 +115,7 @@ def test_reads_a_measures_table_from_word_and_fills_the_template(lib):
     assert matches["River"]["kind"] == "Code"
     wb = load_workbook(io.BytesIO(MT.make_template(rows, doc=doc)))
     measures = {r[2].value: [x.value for x in r] for r in wb["Measures"].iter_rows(min_row=2)}
-    assert measures["Connectedness to Nature Scale"] == ["Environmental connectedness", "Feeling part of nature.",
+    assert measures["Connectedness to Nature Scale"][:5] == ["Environmental connectedness", "Feeling part of nature.",
                                                          "Connectedness to Nature Scale", "Survey or questionnaire",
                                                          "10.1016/j.jenvp.2004.10.001"]
     items = {r[1].value: [x.value for x in r] for r in wb["Items"].iter_rows(min_row=2)}
@@ -124,6 +125,7 @@ def test_reads_a_measures_table_from_word_and_fills_the_template(lib):
     by = {c["header"]: c for c in template["columns"]}
     assert by["CN_1.Oneness"]["measure"] == "Connectedness to Nature Scale" and by["River"]["measure"] == "Drawing codes"
     assert items["River"][7] == "0 = Absent; 1 = Present"
+    assert measures["Connectedness to Nature Scale"][5:7] == ["Mean of items", "Mean of the 14 items, 4 reverse-scored"]
 
 
 def test_reads_a_plain_text_interview_codebook():
@@ -133,12 +135,14 @@ Measure: Belonging interview coding scheme
 Type of measure: Semi-structured interview
 Reference: THIS STUDY
 Response options: 0 = Absent; 1 = Present
+Scoring: Themes built from the codes by two coders
 Code: Peer support - mentions friends or classmates who help
 Code: Isolation - describes feeling alone or left out
 """
     doc = MT.read_document("codebook.txt", text.encode(), text)
     m = doc["measures"]["Belonging interview coding scheme"]
     assert m["reference"] == "THIS STUDY" and MT._method_guess(m["method"]) == "interview"
+    assert m["score"] == "Qualitative theme(s)" and m["score_details"].startswith("Themes built")
     assert [i["kind"] for i in doc["items"]] == ["Code", "Code"]
     assert doc["items"][0]["wording"].startswith("Peer support")
 
@@ -160,3 +164,30 @@ def test_codes_are_contributed_as_observation_codes(lib):
     schema = Path(__file__).resolve().parent.parent / "library" / "schema"
     jsonschema.validate(rec["draft_items"], json.loads((schema / "items.schema.json").read_text()))
     jsonschema.validate(rec["draft_instrument"], json.loads((schema / "instrument.schema.json").read_text()))
+
+
+
+def test_measure_score_is_required_and_its_column_linked(lib):
+    from openpyxl import load_workbook
+    rows = P.suggest(table(), PAPER, lib)
+    data = fill_template(MT.make_template(rows))
+    wb = load_workbook(io.BytesIO(data))
+    first = wb["Measures"][2]
+    first[5].value, first[6].value, first[7].value = "Factor score", "", "Age"
+    out = io.BytesIO()
+    wb.save(out)
+    template, problems = MT.read_template(out.getvalue())
+    assert any("describe how the factor score is determined" in p for p in problems)
+    first[6].value = "One-factor CFA; loadings in Table 1 of the paper."
+    first[5].value = None
+    wb.save(out := io.BytesIO())
+    assert any("say how its measure score is determined" in p for p in MT.read_template(out.getvalue())[1])
+    first[5].value = "Factor score"
+    wb.save(out := io.BytesIO())
+    template, problems = MT.read_template(out.getvalue())
+    assert problems == []
+    applied, extra = MT.apply_template(rows, template, lib)
+    age = next(r for r in applied if r["original"] == "Age")
+    assert age["measure_kind"] == "Score" and age["notes"].startswith("Measure score of ")
+    assert "Factor score. One-factor CFA" in age["notes"]
+    assert next(iter(extra["measure_scores"].values()))["method"] == "Factor score"

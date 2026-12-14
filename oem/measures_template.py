@@ -39,7 +39,15 @@ DEMOGRAPHIC_GROUPS = {"Gender", "Race and ethnicity", "College or major", "Langu
 NOT_MEASURES = DEMOGRAPHIC_GROUPS | {"Standard variable", "Derived scores", "Other measures", "Free-text answers", ""}
 PLACEHOLDER = "✏️ Name this measure"
 MEASURE_HEAD = ["Construct", "Construct definition (one sentence)", "Measure", "Kind of measure",
-                "Reference (DOI, citation, or THIS STUDY)"]
+                "Reference (DOI, citation, or THIS STUDY)", "Measure score: how it is determined",
+                "Score details (reverse-scored items, weights, factor model, how codes form themes)",
+                "Score column in your data (if any)"]
+#: How a measure's overall score (or result) is determined
+SCORE_METHODS = ["Sum of items", "Mean of items", "Factor score", "IRT or Rasch score", "Count of codes present",
+                 "Qualitative theme(s)", "Rubric total or level", "Other (describe in details)",
+                 "No overall score (items used separately)"]
+NEEDS_DETAILS = {"Factor score", "IRT or Rasch score", "Qualitative theme(s)", "Rubric total or level",
+                 "Other (describe in details)"}
 ITEM_HEAD = ["Column", "Header in your data", "Measure", "Construct (fills in)", "What is this column?",
              "Item or code number", "Wording (item), definition (code), or description",
              "Response options (code = label; code = label)", "Score or theme: how it is calculated or built"]
@@ -65,7 +73,12 @@ HELP = [
      "One row per measure. Construct: what you measured, with a one-sentence definition. Measure: what you used to "
      "measure it (a survey or scale, an interview coding scheme, an observation protocol, a rubric, drawing codes). "
      "Kind of measure: pick from the list. Reference: the DOI or citation of a published measure, or THIS STUDY if "
-     "your team made it. Two measures of one construct? Use two rows with the same construct."),
+     "your team made it. Two measures of one construct? Use two rows with the same construct.\n"
+     "Measure score: how the measure's overall result is determined: the sum or mean of its items, a factor score, an "
+     "IRT or Rasch score, a count of codes present, qualitative themes, a rubric total, or no overall score. Score "
+     "details: what someone needs to reproduce it, e.g. Mean of items 1-21; items 3, 11, 12 reverse-scored; or "
+     "Two-factor CFA, loadings in Table 2 of the paper; or Themes built from codes by two coders, agreement 0.82. "
+     "Score column: the column in your data that holds the score, if there is one."),
     ("Step 2 · Items",
      "One row per column of your data, already listed. Pick each column's Measure (its construct fills in). Then say "
      "what the column is and give its wording and response options:\n"
@@ -151,7 +164,8 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
         reference = dm.get("reference") or next((r.get("source") for r in members if r.get("source")), "")
         if g in placeholder:  # HuMeta's guess: the researcher names the measure and its construct
             construct = ""
-        ms.append([construct, definition, placeholder.get(g, g), labels.get(method, ""), reference])
+        ms.append([construct, definition, placeholder.get(g, g), labels.get(method, ""), reference,
+                   dm.get("score", ""), dm.get("score_details", ""), ""])
         measure_row[g] = ms.max_row
 
     its = wb.create_sheet(ITEMS_SHEET)
@@ -179,11 +193,13 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
         its.cell(row=i, column=4).fill = auto
 
     lists = wb.create_sheet("Lists")
-    lists.append(["Kinds of measure (Module 1)", "What a column can be"])
-    for i in range(max(len(METHODS), len(KINDS))):
-        lists.append([METHODS[i][1] if i < len(METHODS) else None, KINDS[i] if i < len(KINDS) else None])
+    lists.append(["Kinds of measure (Module 1)", "What a column can be", "Measure scores", "Data columns"])
+    headers = [r["original"] for r in rows]
+    for i in range(max(len(METHODS), len(KINDS), len(SCORE_METHODS), len(headers))):
+        lists.append([METHODS[i][1] if i < len(METHODS) else None, KINDS[i] if i < len(KINDS) else None,
+                      SCORE_METHODS[i] if i < len(SCORE_METHODS) else None, headers[i] if i < len(headers) else None])
     lists.sheet_state = "hidden"
-    for sheet, widths in ((ms, [32, 60, 36, 40, 44]), (its, [8, 32, 32, 28, 18, 10, 60, 50, 50])):
+    for sheet, widths in ((ms, [32, 60, 36, 40, 44, 30, 60, 30]), (its, [8, 32, 32, 28, 18, 10, 60, 50, 50])):
         for i, w in enumerate(widths):
             sheet.column_dimensions[chr(65 + i)].width = w
         for cell in sheet[1]:
@@ -194,6 +210,12 @@ def make_template(rows: list[dict], groups: dict[str, dict] | None = None, doc: 
     methods = DataValidation(type="list", formula1=f"=Lists!$A$2:$A${len(METHODS) + 1}", allow_blank=True)
     ms.add_data_validation(methods)
     methods.add("D2:D300")
+    scores = DataValidation(type="list", formula1=f"=Lists!$C$2:$C${len(SCORE_METHODS) + 1}", allow_blank=True)
+    ms.add_data_validation(scores)
+    scores.add("F2:F300")
+    score_cols = DataValidation(type="list", formula1=f"=Lists!$D$2:$D${max(len(headers), 1) + 1}", allow_blank=True)
+    ms.add_data_validation(score_cols)
+    score_cols.add("H2:H300")
     kinds = DataValidation(type="list", formula1=f"=Lists!$B$2:$B${len(KINDS) + 1}", allow_blank=True)
     its.add_data_validation(kinds)
     kinds.add(f"E2:E{last}")
@@ -286,7 +308,8 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
     rows = lambda name, n: [(([_cell(v) for v in r]) + [""] * n)[:n]  # noqa: E731
                             for r in wb[name].iter_rows(min_row=2, values_only=True) if any(_cell(v) for v in r)]
     constructs, measures, problems = {}, {}, []
-    for construct, definition, measure, method_text, reference in rows(MEASURES_SHEET, 5):
+    for construct, definition, measure, method_text, reference, score, score_details, score_column in \
+            rows(MEASURES_SHEET, 8):
         name = measure or construct
         if not name:
             continue
@@ -295,7 +318,8 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
         constructs.setdefault(construct, "")
         measures[name] = {"construct": construct, "definition": definition, "method_text": method_text,
                           "method": METHOD_BY_LABEL.get(method_text.lower(), "") if method_text else "",
-                          "reference": reference, "options": ""}
+                          "reference": reference, "options": "", "score": score, "score_details": score_details,
+                          "score_column": score_column}
         where = f"Measures: '{name}'"
         if name.startswith(PLACEHOLDER):
             problems.append(f"{where}: give this measure its name (what you used, e.g. Connectedness to Nature Scale or "
@@ -306,6 +330,14 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
             problems.append(f"{where}: give a reference (a DOI or citation, or {THIS_STUDY}).")
         if not method_text:
             problems.append(f"{where}: choose its kind of measure (survey, interview, observation, ...).")
+        if not score:
+            problems.append(f"{where}: say how its measure score is determined (sum or mean of items, factor score, "
+                            "themes, ... or no overall score).")
+        elif score not in SCORE_METHODS:
+            problems.append(f"{where}: '{score}' isn't one of the ways a measure score is determined; choose from the "
+                            "dropdown.")
+        elif score in NEEDS_DETAILS and not score_details:
+            problems.append(f"{where}: describe how the {score.lower()} is determined in Score details.")
         elif not measures[name]["method"]:
             problems.append(f"{where}: '{method_text}' isn't on the list of kinds of measure; choose from the dropdown.")
     for construct, definition in constructs.items():
@@ -351,6 +383,10 @@ def read_template(data: bytes) -> tuple[dict, list[str]]:
                 problems.append(f"{where}: say how the {what} is " + ("calculated." if what == "score" else "built."))
             if measure and measure not in measures:
                 problems.append(f"{where}: measure '{measure}' isn't on the Measures sheet.")
+    headers = {c["header"] for c in columns}
+    for name, m in measures.items():
+        if m["score_column"] and m["score_column"] not in headers:
+            problems.append(f"Measures: '{name}': score column '{m['score_column']}' isn't a column of your data.")
     return {"constructs": constructs, "measures": measures, "columns": columns}, problems
 
 
@@ -375,7 +411,11 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
     study = {"construct_definitions": dict(constructs), "instrument_dois": {}, "shared_instruments": {},
              "item_numbers": {}, "custom_scales": scales, "measure_references": {},
              "data_collection_methods": list(dict.fromkeys(m["method"] for m in measures.values() if m.get("method"))),
-             "measure_methods": {m["construct"] or name: m["method"] for name, m in measures.items() if m.get("method")}}
+             "measure_methods": {m["construct"] or name: m["method"] for name, m in measures.items() if m.get("method")},
+             "measure_scores": {name: {"construct": m["construct"] or name, "method": m.get("score", ""),
+                                       "details": m.get("score_details", ""), "column": m.get("score_column", "")}
+                                for name, m in measures.items() if m.get("score")}}
+    score_of = {m["score_column"]: (name, m) for name, m in measures.items() if m.get("score_column")}
 
     def scale_for(text: str) -> str:
         points = parse_options(text)
@@ -398,6 +438,13 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
     for r in rows:
         r = dict(r)
         c = by_header.get(r["original"])
+        if r["original"] in score_of:  # the measure's score column
+            name, m = score_of[r["original"]]
+            r.update(include=True, construct=m["construct"] or name, scale="", kind="numeric", measure_kind="Score",
+                     notes=f"Measure score of {name}: {m['score']}" + (f". {m['score_details'].rstrip('.')}." if
+                                                                        m.get("score_details") else "."))
+            out.append(r)
+            continue
         if c:
             kind = c["kind"]
             if kind == "Leave out":
@@ -440,6 +487,7 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
 #: Header words that say what a table column in the researcher's document holds
 DOC_FIELDS = [
     ("column", r"\b(column|variable( name)?|header|field)\b"),
+    ("scoring", r"\b(scoring|scored|score|calculat\w*|computed|themes?)\b"),
     ("definition", r"\b(definition|defined|meaning|description of (the )?construct)\b"),
     ("construct", r"\b(construct|concept|domain|dimension)\b"),
     ("reference", r"\b(reference|citation|source|doi|cite)\b"),
@@ -509,17 +557,20 @@ def read_document(name: str, data: bytes, text: str = "") -> dict:
     {constructs: {name: definition}, measures: {name: {...}}, items: [...]}."""
     doc = {"constructs": {}, "measures": {}, "items": []}
 
-    def add(construct, definition, measure, reference, method, options, number, wording, column):
+    def add(construct, definition, measure, reference, method, options, number, wording, column, scoring=""):
         construct, measure = construct.strip(), (measure or construct).strip()
         if construct and construct not in doc["constructs"]:
             doc["constructs"][construct] = definition.strip()
         elif construct and definition and not doc["constructs"][construct]:
             doc["constructs"][construct] = definition.strip()
         if measure:
-            mm = doc["measures"].setdefault(measure, {"construct": construct, "reference": "", "method": "", "options": ""})
-            for k, v in (("reference", reference), ("method", method), ("options", options)):
+            mm = doc["measures"].setdefault(measure, {"construct": construct, "reference": "", "method": "", "options": "",
+                                                      "score": "", "score_details": ""})
+            for k, v in (("reference", reference), ("method", method), ("options", options), ("score_details", scoring)):
                 if v and not mm[k]:
                     mm[k] = v.strip()
+            if scoring and not mm["score"]:
+                mm["score"] = score_guess(scoring)
         if wording or column:
             kind = "Code" if re.match(r"(?i)code\b", wording or "") else "Item"
             doc["items"].append({"measure": measure, "number": str(number or "").strip(), "column": (column or "").strip(),
@@ -543,22 +594,23 @@ def read_document(name: str, data: bytes, text: str = "") -> dict:
                     got[f] = last[f]
             add(got.get("construct", ""), got.get("definition", ""), got.get("measure", ""), got.get("reference", ""),
                 got.get("method", ""), got.get("options", ""), got.get("number", ""), got.get("wording", ""),
-                got.get("column", ""))
+                got.get("column", ""), got.get("scoring", ""))
     if not doc["items"] and text:  # labelled lines
-        cur = {"construct": "", "definition": "", "measure": "", "reference": "", "method": "", "options": ""}
+        cur = {"construct": "", "definition": "", "measure": "", "reference": "", "method": "", "options": "",
+               "scoring": ""}
         for line in text.splitlines():
             line = line.strip()
             m = re.match(r"(?i)(construct|definition|measure|instrument|scale|reference|citation|type of measure|"
-                         r"kind of measure|response options|options)\s*[:\-–]\s*(.+)$", line)
+                         r"kind of measure|response options|options|scoring|score)\s*[:\-–]\s*(.+)$", line)
             if m:
                 key = m.group(1).lower()
                 key = {"instrument": "measure", "scale": "measure", "citation": "reference", "type of measure": "method",
-                       "kind of measure": "method", "response options": "options"}.get(key, key)
+                       "kind of measure": "method", "response options": "options", "score": "scoring"}.get(key, key)
                 if key == "construct":
                     cur = {k: "" for k in cur}
                 cur[key] = m.group(2).strip()
                 add(cur["construct"], cur["definition"], cur["measure"], cur["reference"], cur["method"],
-                    cur["options"], "", "", "")
+                    cur["options"], "", "", "", cur["scoring"])
                 continue
             m = re.match(r"(?i)(?:item\s*)?(\d{1,3})[.):]\s+(.{5,})$", line) or re.match(r"(?i)(code)\s*[:\-–]\s*(.{3,})$", line)
             if m and (cur["measure"] or cur["construct"]):
@@ -566,6 +618,18 @@ def read_document(name: str, data: bytes, text: str = "") -> dict:
                 wording = m.group(2) if number else f"Code: {m.group(2)}"
                 add(cur["construct"], "", cur["measure"], "", "", "", number, wording, "")
     return doc
+
+
+def score_guess(text: str) -> str:
+    """How a measure score is determined, from a document's words: 'mean of the 14 items' -> Mean of items."""
+    low = (text or "").lower()
+    for words, method in ((("factor", "cfa", "efa"), "Factor score"), (("irt", "rasch"), "IRT or Rasch score"),
+                          (("theme",), "Qualitative theme(s)"), (("rubric",), "Rubric total or level"),
+                          (("mean", "average"), "Mean of items"), (("sum", "total"), "Sum of items"),
+                          (("count", "number of"), "Count of codes present")):
+        if any(w in low for w in words):
+            return method
+    return ""
 
 
 def match_document(rows: list[dict], doc: dict) -> dict[str, dict]:

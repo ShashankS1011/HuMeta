@@ -415,6 +415,7 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
     study["construct_definitions"] = st.session_state.get(K + "defs", {})
     study["custom_scales"] = st.session_state.get(K + "custom_scales", {})
     study["data_collection_methods"] = st.session_state.get(K + "methods", [])
+    study["measure_scores"] = st.session_state.get(K + "measure_scores", {})
     study["shared_constructs"] = {g: c for g, c in st.session_state.get(K + "shared", {}).items() if c}
     study["shared_instruments"] = {g: i for g, i in st.session_state.get(K + "instruments", {}).items() if i}
     study["instrument_dois"] = {g: d for g, d in st.session_state.get(K + "idois", {}).items() if d.get("doi")}
@@ -682,3 +683,4 @@ def _load_template_answers(extra: dict, lib) -> None:
     ss[K + "references"] = extra["measure_references"]
     ss[K + "methods"] = extra["data_collection_methods"]
     ss[K + "measure_methods"] = extra["measure_methods"]
+    ss[K + "measure_scores"] = extra["measure_scores"]
