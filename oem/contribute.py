@@ -90,6 +90,7 @@ def sections(rows: list[dict], study: dict) -> list[dict]:
         if not r.get("include") or not g or g == "Standard variable":
             continue
         sec = out.setdefault(g, {"group": g, "question": r.get("group_question", ""), "kind": r.get("kind"),
+                                 "measure_kind": r.get("measure_kind", ""),
                                  "scale": r.get("scale", ""), "columns": [], "linked_instrument":
                                  (study.get("shared_instruments") or {}).get(g),
                                  "linked_doi": ((study.get("instrument_dois") or {}).get(g) or {}),
@@ -128,6 +129,10 @@ def _prefix(name: str, acronym: str, lib: Library) -> str:
 
 def _response(sec: dict) -> tuple[str, str]:
     """(Library item response_type, version response_format type) for a section."""
+    if sec.get("measure_kind") == "Code":
+        return "observation_code", "interval_coding" if sec["kind"] == "binary" else "mixed"
+    if sec.get("measure_kind") == "Rubric criterion":
+        return "single_response", "rating_scale"
     if sec["kind"] == "binary":
         return "multiple_response", "multiple_response"
     if sec["kind"] == "likert":
@@ -170,7 +175,7 @@ def contribution(rows: list[dict], study: dict, info: dict, ownership: dict[str,
         rtype, _ = _response(sec)
         extra = {"derived_from_instrument": o.get("instrument_id") or o.get("instrument_name") or ""} \
             if owner == "adapted" else {}
-        if sec["kind"] == "binary":  # a checklist: one question, its options
+        if sec["kind"] == "binary" and sec.get("measure_kind") != "Code":  # a checklist: one question, its options
             number += 1
             own_items.append({"item_id": f"{prefix}-q{number:02d}", "number": str(number), "response_type": rtype,
                               "stem": sec["question"] or sec["group"],

@@ -214,6 +214,28 @@ def _ranges(letters: list[str]) -> str:
     return ", ".join(parts)
 
 
+def move_columns(rows: list[dict], moves: dict[str, str]) -> list[dict]:
+    """Move columns to other groups (a copy). ``moves``: original header -> group name (an existing group's name as
+    HuMeta proposed it, so later renames carry the moved column along, or a new group's name).
+
+    A moved column takes its new group's question, and an "Other" column takes its new group's name."""
+    out = [dict(r) for r in rows]
+    for r in out:
+        target = (moves.get(r["original"]) or "").strip()
+        if not target or target == r.get("construct"):
+            continue
+        r["construct"] = target
+        question = next((x.get("group_question") for x in rows if x.get("construct") == target and x.get("group_question")), "")
+        r["group_question"] = question
+        if r.get("item_text_from_group") or not (r.get("item_text") or "").strip():
+            r["item_text"] = (f"{question} [{r['label']}]" if r.get("kind") == "binary" else question) if question else ""
+            r["item_text_from_group"] = bool(question)
+        if r.get("auto_other") and r["name"] == r["auto_other"]:
+            r["name"] = r["auto_other"] = naming.slugify(f"other_{target}", naming.MAX_LENGTH)
+            r["label"] = f"Other: {target[0].lower() + target[1:]}"
+    return out
+
+
 def apply_groups(rows: list[dict], edits: dict[str, dict]) -> list[dict]:
     """Rename groups and set their question, for every column in them (a copy). ``edits``: old name -> {name, question}.
 
@@ -225,6 +247,9 @@ def apply_groups(rows: list[dict], edits: dict[str, dict]) -> list[dict]:
         if e:
             if (e.get("name") or "").strip():
                 r["construct"] = e["name"].strip()
+                if r.get("auto_other") and r["name"] == r["auto_other"]:  # show the new name in the table right away
+                    r["name"] = r["auto_other"] = naming.slugify(f"other_{r['construct']}", naming.MAX_LENGTH)
+                    r["label"] = f"Other: {r['construct'][0].lower() + r['construct'][1:]}"
             q = (e.get("question") or "").strip()
             if q:
                 r["group_question"] = q
@@ -798,7 +823,7 @@ def study_record(study: dict, rows: list[dict], p: profile.Profile) -> dict:
     rec = profile.empty_record(p, modules=[m for m in study.get("modules", []) if m in profile.MODULES])
     res, st = rec["resource"], rec["study"]
     res.update({"title": study["title"].strip(), "creators": study.get("creators", []),
-                "publisher": study.get("publisher") or "Knowledge Commons", "publication_year": study.get("year"),
+                "publisher": study.get("publisher") or "STEMEd+ Commons", "publication_year": study.get("year"),
                 "resource_type": "Dataset", "keywords": study.get("keywords", []),
                 "description": study.get("description", "")})
     if study.get("dataset_doi"):
@@ -812,6 +837,8 @@ def study_record(study: dict, rows: list[dict], p: profile.Profile) -> dict:
                              "sample_size": study.get("sample_size"),
                              "description": study.get("population", "")})
     st["design"]["topic"] = study.get("topic") or None
+    if study.get("data_collection_methods"):  # from the measures template's kinds of measure (the Module 1 list)
+        st["evidence"]["data_collection_methods"] = list(study["data_collection_methods"])
     ethics = st["ethics"]
     ethics.update({k: study[k] for k in ("human_subjects_review", "consent", "consent_for_sharing", "identifiability",
                                          "access_level", "governance_notes") if study.get(k)})
@@ -859,6 +886,10 @@ def build_package(rows: list[dict], study: dict, lib: Library | None = None,
     p = p or profile.load()
     lib = copy.deepcopy(lib or Library.load())
     _scales_for(rows, study.get("scale_anchors", {}), lib)
+    for sid, points in (study.get("custom_scales") or {}).items():  # response options from the measures template
+        if sid not in lib.scales:
+            lib.scales[sid] = Scale(sid, "; ".join(f"{c} = {lab}" for c, lab in points)[:120], "ordinal" if len(points) > 2
+                                    else "nominal", tuple((int(c), lab) for c, lab in points), ())
     rec = study_record(study, rows, p)
     pl = variable_plan(rows, study, lib)
     plan_issues = plan_model.problems(lib, pl)
