@@ -158,3 +158,16 @@ def test_no_dictionary():
                                         ("0 = No; 1 = Yes; blank = skipped", {"0": "No", "1": "Yes"})])
 def test_codes(text, codes):
     assert D.codes(text) == codes
+
+
+def test_column_letters_match_the_spreadsheet_when_an_empty_column_is_dropped():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["ID", "Transgender", "Age"])
+    ws.append([1, None, 20])
+    ws.append([2, None, 21])
+    buf = io.BytesIO()
+    wb.save(buf)
+    df = P.read_table("d.xlsx", buf.getvalue())["Sheet"]
+    assert list(df.columns) == ["ID", "Age"]
+    assert [c.letter for c in P.profile_columns(df)] == ["A", "C"]

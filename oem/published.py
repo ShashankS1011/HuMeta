@@ -118,12 +118,19 @@ def read_table(filename: str, data: bytes) -> dict[str, pd.DataFrame]:
         raise ValueError(f"HuMeta couldn't read that file ({type(error).__name__}). Check that it opens in Excel.") from error
     out = {}
     for sheet, df in sheets.items():
-        df = df.dropna(axis=1, how="all").dropna(axis=0, how="all")
+        df = df.copy()
+        position = list(range(len(df.columns)))  # each column's place in the file, so letters match the spreadsheet
+        keep = df.notna().any(axis=0).tolist()
+        df = df.loc[:, keep].dropna(axis=0, how="all")
+        position = [p for p, k in zip(position, keep) if k]
         df.columns = unique_headers(df.columns)
-        df = df.loc[:, [not c.lower().startswith("unnamed:") or df.iloc[:, i].notna().any()
-                        for i, c in enumerate(df.columns)]]
+        named = [not c.lower().startswith("unnamed:") or df.iloc[:, i].notna().any() for i, c in enumerate(df.columns)]
+        df = df.loc[:, named]
+        position = [p for p, k in zip(position, named) if k]
         df = df.fillna("").astype(str)
-        out[str(sheet)] = drop_qualtrics_rows(df)
+        df = drop_qualtrics_rows(df)
+        df.attrs["positions"] = position
+        out[str(sheet)] = df
     return out
 
 
@@ -359,13 +366,15 @@ def participant_rows(df: pd.DataFrame) -> tuple[pd.DataFrame, list[int]]:
 
 def profile_columns(df: pd.DataFrame) -> list[Column]:
     rows, _ = participant_rows(df)
+    positions = df.attrs.get("positions") or list(range(len(df.columns)))
     out = []
     for pos, header in enumerate(df.columns):
         values = [str(v).strip() for v in rows.iloc[:, pos].tolist()]
         given = [v for v in values if v.lower() not in MISSING_WORDS]
         nums = [x for x in (_number(v) for v in given) if x is not None]
         distinct = sorted(set(given))
-        col = Column(pos, column_letter(pos), header, "empty", len(given), len(distinct), distinct[:8])
+        letter = column_letter(positions[pos] if pos < len(positions) else pos)
+        col = Column(pos, letter, header, "empty", len(given), len(distinct), distinct[:8])
         if nums:
             col.low, col.high = min(nums), max(nums)
         all_numeric = given and len(nums) >= 0.9 * len(given)
