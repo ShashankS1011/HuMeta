@@ -834,6 +834,24 @@ def _scales_for(rows: list[dict], anchors: dict[str, list[str]], lib: Library) -
         lib.scales["present01"] = Scale("present01", "Present", "binary", ((0, "Absent"), (1, "Present")), ())
 
 
+def version_link(text: str) -> dict | None:
+    """A previous version's identifier from what the researcher typed: {identifier, identifier_type} for a DOI
+    (bare, doi:, or https://doi.org/...) or a web address. None if empty; raises ValueError if it is neither."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    found = find_dois(text.replace("https://doi.org/", " ").replace("http://doi.org/", " ").replace("doi:", " "))
+    if found:
+        return {"identifier": found[0], "identifier_type": "DOI"}
+    if re.fullmatch(r"https?://\S+\.\S+", text):
+        return {"identifier": text, "identifier_type": "URL"}
+    raise ValueError("Give the previous version's DOI (it starts with 10.) or its web address (starting with https://).")
+
+
+def _link(r: dict) -> str:
+    return f"https://doi.org/{r['identifier']}" if r["identifier_type"] == "DOI" else r["identifier"]
+
+
 def study_record(study: dict, rows: list[dict], p: profile.Profile) -> dict:
     """The HuMeta study record for the dataset, from the study facts the researcher gave."""
     rec = profile.empty_record(p, modules=[m for m in study.get("modules", []) if m in profile.MODULES])
@@ -846,6 +864,8 @@ def study_record(study: dict, rows: list[dict], p: profile.Profile) -> dict:
         res["identifier"] = {"type": "DOI", "value": study["dataset_doi"]}
     related = [{"identifier": d, "identifier_type": "DOI", "relation": "IsSupplementTo"} for d in study.get("paper_dois", [])]
     related += [{"identifier": d, "identifier_type": "DOI", "relation": "References"} for d in study.get("source_dois", [])]
+    if study.get("previous_version"):  # an earlier version of this dataset (DataCite IsNewVersionOf)
+        related.append({**study["previous_version"], "relation": "IsNewVersionOf"})
     res["related"] = related
     st["fields"] = study.get("fields") or ["education"]
     st["population"].update({"participant_roles": study.get("participant_roles", []),
@@ -1022,7 +1042,15 @@ def readme(rec: dict, rows: list[dict], study: dict, checks) -> str:
         lines.append(f"Dataset DOI: [{res['identifier']['value']}](https://doi.org/{res['identifier']['value']})")
     for d in study.get("paper_dois", []):
         lines.append(f"Supplement to: [{d}](https://doi.org/{d})")
-    lines += ["", "## About the data", "", (res.get("description") or "").strip() or "(Add a description.)", "",
+    previous = study.get("previous_version")
+    if previous:
+        checked = "" if previous["identifier_type"] == "DOI" else f" (web address checked {time.strftime('%Y-%m-%d')})"
+        lines.append(f"New version of: [{previous['identifier']}]({_link(previous)}){checked}")
+    lines += ["", "## About the data", "", (res.get("description") or "").strip() or "(Add a description.)", ""]
+    if previous:
+        lines += ["## Changes from the previous version", "",
+                  (study.get("version_changes") or "").strip() or f"({TO_CONFIRM}: say what changed.)", ""]
+    lines += [
               "## The metadata files", "", "Made with the [HuMeta Portal](https://humeta.streamlit.app/), following the "
               "[HuMeta profile](https://github.com/stemedplus/humeta-profile).", "", "| File | What it is |", "|---|---|"]
     lines += [f"| `{name}` | {what} |" for name, what in WHAT_YOU_GET if name != "START-HERE.md"]
@@ -1054,6 +1082,8 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
     res = rec["resource"]
     doi = (res.get("identifier") or {}).get("value", "")
     papers = [r["identifier"] for r in res.get("related", []) if r.get("relation") == "IsSupplementTo"]
+    previous = next((r for r in res.get("related", []) if r.get("relation") == "IsNewVersionOf"), None)
+    in_commons = previous and previous["identifier_type"] == "DOI" and previous["identifier"].startswith("10.17613/")
     keywords = datasets.linking_keywords(rec)
     record = f"your dataset's record ([doi.org/{doi}](https://doi.org/{doi}))" if doi else "your dataset's record"
     return [
@@ -1066,7 +1096,13 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
          "rows. If the README lists variables that could identify people, share a version without them or restrict "
          "access to the files."),
         ("Upload three files next to your data",
-         f"Already deposited? On {record}, add `README.md`, `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge "
+         (f"This is a new version of [{previous['identifier']}]({_link(previous)}). "
+          + ("Open that record in the STEMEd+ Commons Library and choose **New version**: the new data get their own "
+             "DOI, both versions stay together under one DOI that always points to the latest, and the old record "
+             "shows a newer version exists. Upload the new data file with these three files. " if in_commons else
+             "If you can edit that record, add the new data there as a new version; otherwise start a new deposit "
+             "(below) and link it to the old one in the record's form. ") if previous else "")
+         + f"Already deposited? On {record}, add `README.md`, `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge "
          "Commons: open the record, choose **New version** (or **Edit** if it isn't published yet), upload the files, "
          "keep the data file, and publish. Not deposited yet (published or not)? "
          f"[Start a deposit in the STEMEd+ Data collection]({datasets.DATA_DEPOSIT_URL}) and upload the data with these "
@@ -1078,6 +1114,9 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
          "Paste the README's *About the data* text as the description. "
          + (f"Under **Related works**, add the paper's DOI ({', '.join(papers)}) as *Is supplement to*. " if papers
             else "Once the paper is out, add its DOI under **Related works** as *Is supplement to*. ")
+         + (f"Also under **Related works**, add the previous version ({previous['identifier']}) as *Is new version of*"
+            + (", with the identifier type set to URL" if previous["identifier_type"] == "URL" else "")
+            + " (the New version button adds this link for you). " if previous else "")
          + ("Under **Keywords**, add these exactly; they link your data to other studies of the same constructs and "
             "instruments in HuMeta: " + ", ".join(f"`{k}`" for k in keywords) + "." if keywords
             else "Tip: linking a construct to a HuMeta Library construct (Step 4) gives you HuMeta keywords that connect "

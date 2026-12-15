@@ -303,6 +303,22 @@ def _study_form(facts: dict, n_rows: int) -> dict:
             (sources.extend(found) if found else bad.append(line.strip()))
     if bad:
         st.warning("Not a DOI (a DOI starts with 10., e.g. 10.1080/13504622.2026.2708244): " + "; ".join(bad[:5]))
+    c1, c2 = st.columns(2)
+    prev_text = c1.text_input("Previous version of this data set (its DOI or web address), if any", key=K + "prev",
+                              placeholder="10.17613/... or https://...",
+                              help="An earlier version, for example in the STEMEd+ Commons Library. The new version is "
+                                   "linked to it (Is new version of), and the next steps say how to keep both together.")
+    previous = None
+    try:
+        previous = PD.version_link(prev_text)
+    except ValueError as error:
+        c1.warning(str(error))
+    changes = c2.text_area("What changed from the previous version?", key=K + "prev_changes", height=68,
+                           disabled=not previous,
+                           placeholder="e.g. Added a data dictionary; removed summary rows; renamed columns.")
+    if previous and previous["identifier_type"] == "URL":
+        c1.caption("A web address works, but can break: use the record's page, not a download link. If the old data "
+                   "are yours to share, depositing them gives them a DOI.")
     description = st.text_area("Short description of the data", key=K + "desc", height=80)
     keywords = st.text_input("Keywords, separated by commas", key=K + "kw")
     c1, c2 = st.columns(2)
@@ -328,7 +344,8 @@ def _study_form(facts: dict, n_rows: int) -> dict:
             creators.append({"name": name.strip(), **({"orcid": orcid.strip()} if orcid.strip() else {})})
     return {"title": title, "creators": creators, "year": int(year) if year else None, "publisher": publisher,
             "dataset_doi": dataset_doi.strip(), "paper_dois": [paper_doi.strip()] if paper_doi.strip() else [],
-            "source_dois": sources, "description": description,
+            "source_dois": sources, "description": description, "previous_version": previous,
+            "version_changes": (changes or "").strip() if previous else "",
             "keywords": [k.strip() for k in (keywords or "").split(",") if k.strip()], "fields": fields,
             "participant_roles": roles, "sample_size": int(sample) if sample else None,
             "human_subjects_review": review, "consent": consent, "consent_for_sharing": sharing,
