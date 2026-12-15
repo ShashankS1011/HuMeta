@@ -259,3 +259,37 @@ def test_data_dictionary_in_the_file_is_checked_and_used(good):
     assert any(label.startswith("📋 Your data dictionary (sheet Data Dictionary): "
                                 + ("looks good" if good else "1 thing(s) to fix")) for label in labels), labels
     assert not any(s.label == "Sheet to describe" for s in at.selectbox)  # the dictionary isn't offered as data
+
+
+def _paper_page(root):
+    import sys
+
+    import streamlit as st
+
+    sys.path.insert(0, root)
+    sys.path.insert(0, root + "/tests")
+    from test_doi_lookup import RECORD, TEXT
+
+    from oem import doi_lookup as DL
+    from oem import published as PD
+    from oem.app.pages import published_data
+
+    DL.crossref = lambda doi, email="": DL.parse_crossref(RECORD["message"])
+    DL.open_access_pdf = lambda meta, email="": (b"%PDF-made-up", "https://journal.example.org/pdf/1")
+    PD.paper_text = lambda data: TEXT
+    st.file_uploader = lambda label, **kw: None
+    published_data.render(signed_in=False, publish_disabled=True, publish_hint=None)
+
+
+def test_paper_doi_fills_in_the_study_details():
+    at = AppTest.from_function(_paper_page, args=(ROOT,), default_timeout=60)
+    at.run()
+    at.text_input(key="m7_paper_doi_in").input("10.9999/icecream.2026.1").run()
+    at.button(key="m7_paper_go").click().run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    ss = at.session_state
+    assert ss["m7_title"] == "Data for: Love for ice cream in college students"
+    assert ss["m7_authors"] == "Example, Rosa; 0000-0000-0000-0001\nSample, Sam"
+    assert ss["m7_pdoi"] == "10.9999/icecream.2026.1"
+    assert ss["m7_sources"].splitlines()[0].startswith("10.9999/lics.2019")
+    assert any("Love for ice cream in college students" in s.value for s in at.success)

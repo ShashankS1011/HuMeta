@@ -94,3 +94,23 @@ def test_contact_details_stop_a_contribution(lib):
     rec = C.contribution(r, study(), {"name": "Campus Outdoors Survey"}, {}, lib)
     assert rec["privacy_flags"] == ["jane@example.edu", "517-555-0100"]
     assert any("contact details" in p for p in C.contribution_problems(rec))
+
+
+def test_a_section_from_several_published_instruments_keeps_every_doi(lib):
+    r, _, _ = rows(lib)
+    dois = ["10.9999/lics.2019", "10.9999/cones.2020", "10.9999/sprinkles.2021"]
+    rec = C.contribution(r, study(), {"name": "Campus Outdoors Survey"},
+                         {"Published items": {"owner": "published", "instrument_name": "Three ice cream scales",
+                                              "dois": dois},
+                          "Belonging": {"owner": "adapted", "instrument_name": "A belonging scale",
+                                        "dois": ["10.9999/belong.2015"]}}, lib)
+    pub = rec["published_instruments"][0]
+    assert pub["dois"] == dois and pub["doi"] == dois[0]
+    assert rec["adapted_from"] == [{"section": "Belonging", "instrument_id": None, "instrument_name": "A belonging scale",
+                                    "dois": ["10.9999/belong.2015"]}]
+    text = R.pr_description(rec)
+    assert ", ".join(dois) in text and "10.9999/belong.2015" in text
+    # an older single "doi" still works
+    rec = C.contribution(r, study(), {"name": "Campus Outdoors Survey"},
+                         {"Published items": {"owner": "published", "doi": dois[1]}}, lib)
+    assert rec["published_instruments"][0]["dois"] == [dois[1]]

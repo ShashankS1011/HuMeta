@@ -481,6 +481,16 @@ def open_review_pull_request(
             f"Track it here: {pull_request.html_url}"
         )
     except Exception as git_error:
+        if "not accessible by personal access token" in str(git_error) or getattr(git_error, "status", None) == 403:
+            try:
+                where = (st.secrets.get("LIBRARY_GITHUB_REPO", DEFAULT_LIBRARY_REPO) if to_library
+                         else st.secrets.get("GITHUB_REPO", DEFAULT_GITHUB_REPO))
+            except Exception:  # noqa: BLE001
+                where = "the repository"
+            return ("❌ Could not open the pull request: the app's GitHub token can't write to "
+                    f"**{where}**. Nothing was submitted. An app maintainer needs to give the token (the GITHUB_PAT "
+                    f"secret) access to {where} with **Contents: Read and write** and **Pull requests: Read and "
+                    "write**. Then submit again.")
         return f"❌ Could not open the pull request: {git_error}"
 
 
@@ -594,7 +604,7 @@ def render_credit_fields(key: str, *, for_feedback: bool = False) -> dict:
     default = researcher_display_name() if researcher_is_signed_in() else ""
     name = c1.text_input("Name to show", value=default, key=f"{key}_credit_name", max_chars=credit.MAX_NAME)
     orcid = c2.text_input("ORCID iD (optional)", value=researcher_orcid(), key=f"{key}_credit_orcid",
-                          placeholder="0000-0002-1825-0097",
+                          placeholder="0000-0000-0000-0000",
                           help="Links your name to your ORCID record.")
     st.caption(credit.LISTING_NOTE + f" Untick the box to stay unlisted. [See the Contributors page]({credit.CONTRIBUTORS_URL}).")
     return credit.credit_record(name, orcid, listed)
