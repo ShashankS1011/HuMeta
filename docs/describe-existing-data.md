@@ -166,6 +166,28 @@ Published items are also found by their wording: if your items match a
 Library instrument's items word for word, Step 4 links the group to that
 instrument and fills in the item numbers for you.
 
+## Data dictionaries (Step 1)
+
+If the data file has a **data dictionary** on its own sheet, HuMeta finds it, checks it against the data, and uses
+it to answer most of Step 2. Two layouts are read:
+
+* **Under the columns:** one dictionary column under each data column, with rows **Label** (the header, exactly),
+  **Variable** (the measure or group), **Type**, and **Values** (what each code means, and what a blank means).
+* **One row per column:** columns **Column**, **Group**, **Label** (wording), **Type**, **Values**.
+
+The check lists what to **fix** and what to **check**: labels that don't match their headers (or a dictionary
+that has slipped out of line with the columns), columns with no entry, totals or stray cells under the table, IDs with
+no answers, types that don't fit the data (a "number" with written answers, a "0/1" column of text), values the
+dictionary doesn't describe, blanks it doesn't explain, and scores whose description doesn't match the spreadsheet
+formula (the columns it names, and the number of items).
+
+In Step 2, each Variable group becomes a group of questions, with its answer choices from Values; scores keep their
+description as the calculation; ID and demographic columns are recognized; and a Type of **ignore** leaves the column
+out of the shared data.
+
+No dictionary? Step 1 offers **Start a data dictionary**: the file comes back with a *Data Dictionary* sheet under the
+columns, labels filled in and Type and Values guessed from the data, for the researcher to finish.
+
 ## Guided questions (Step 2)
 
 Upload your instrument with the data. A **Qualtrics survey file (.qsf)** is the

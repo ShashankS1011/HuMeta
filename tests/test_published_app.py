@@ -224,3 +224,38 @@ def test_guided_questions_restored_from_saved_answers():
     assert any("All 11 question column(s)" in m.value for m in at.success)
     assert any(h.value.startswith("Step 3") for h in at.header)
     assert any(b.label.startswith("💾 Save my answers so far") for b in at.get("download_button"))
+
+
+def _dictionary_page(root, good):
+    import sys
+
+    import streamlit as st
+
+    sys.path.insert(0, root)
+    sys.path.insert(0, root + "/tests")
+    from test_dictionary import GOOD, workbook
+
+    from oem.app.pages import published_data
+
+    class Upload:
+        name = "icecream.xlsx"
+
+        def getvalue(self):
+            rows = [r[:] for r in GOOD]
+            if not good:
+                rows[0][4] = "LICS 2 (fun)"
+            return workbook(rows, formula=False)
+
+    st.file_uploader = lambda label, **kw: Upload() if label.startswith("Data") else None
+    published_data.render(signed_in=False, publish_disabled=True, publish_hint=None)
+
+
+@pytest.mark.parametrize("good", [True, False])
+def test_data_dictionary_in_the_file_is_checked_and_used(good):
+    at = AppTest.from_function(_dictionary_page, args=(ROOT, good), default_timeout=60)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    labels = [e.label for e in at.expander]
+    assert any(label.startswith("📋 Your data dictionary (sheet Data Dictionary): "
+                                + ("looks good" if good else "1 thing(s) to fix")) for label in labels), labels
+    assert not any(s.label == "Sheet to describe" for s in at.selectbox)  # the dictionary isn't offered as data

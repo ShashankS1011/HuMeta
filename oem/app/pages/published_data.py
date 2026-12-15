@@ -19,6 +19,7 @@ import pandas as pd
 import streamlit as st
 
 from oem import credit, notify
+from oem import dictionary as DD
 from oem import profile as profile_model
 from oem import contribute as CI
 from oem import guided as G
@@ -69,7 +70,13 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     except ValueError as error:
         st.error(str(error))
         return
-    sheet = st.selectbox("Sheet to describe", list(sheets), key=K + "sheet") if len(sheets) > 1 else next(iter(sheets))
+    try:
+        grids = DD.read_grids(upload.name, data)
+        found = DD.find_dictionary(grids, "")
+    except Exception:  # noqa: BLE001 - a dictionary is optional; the data still loads
+        grids, found = {}, None
+    choices = [s_ for s_ in sheets if not found or s_ != found["sheet"]] or list(sheets)
+    sheet = st.selectbox("Sheet to describe", choices, key=K + "sheet") if len(choices) > 1 else choices[0]
     df = sheets[sheet]
     if df.empty or len(df.columns) < 2:
         st.error("That sheet has no table. Check that the column names are in the first row.")
@@ -82,9 +89,12 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                    f"the counts: spreadsheet row(s) {', '.join(str(i + 2) for i in summary[:12])}"
                    + (" ..." if len(summary) > 12 else "") + ". Remove them from the shared file, or explain them in "
                    "the README.")
-    if len(sheets) > 1:
-        st.caption("Other sheets (" + ", ".join(s for s in sheets if s != sheet) + "): describe them in the README, or "
-                   "come back and choose them here.")
+    others = [s_ for s_ in sheets if s_ != sheet and not (found and s_ == found["sheet"])]
+    if others:
+        st.caption("Other sheets (" + ", ".join(others) + "): describe them in the README, or come back and choose "
+                   "them here.")
+    dictionary = DD.find_dictionary(grids, sheet) if grids else None
+    _dictionary_check(upload.name, data, sheet, dictionary)
 
     st.header("Step 2 · Describe your measures")
     st.markdown("HuMeta reads your instrument, shows what it found one group of questions at a time, and asks a few "
@@ -115,6 +125,14 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
             qsf_problem = str(error)
     if qsf_problem:
         st.error(qsf_problem)
+    if dictionary:
+        try:
+            questions += DD.to_questions(dictionary, grids[sheet][0],
+                                         DD.formulas(upload.name, data, sheet)["by_column"], set(df.columns))
+            st.caption(f"📋 Using your data dictionary (sheet *{dictionary['sheet']}*): its groups, types, and values "
+                       "fill in the questions below, and columns marked **ignore** are left out of the shared data.")
+        except Exception:  # noqa: BLE001 - fall back to HuMeta's own groups
+            pass
     instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or []
                                 if f.name not in structured and not f.name.lower().endswith(".csv"))
     paper_only = PD.paper_text(paper.getvalue()) if paper else ""
@@ -959,3 +977,45 @@ def _copy_to_others(card: dict, cards: list[dict], answers: dict) -> None:
                 for k in [k for k in st.session_state if isinstance(k, str) and k.startswith(f"{K}g_{t}_")]:
                     del st.session_state[k]
             st.rerun()
+
+
+def _dictionary_check(filename: str, data: bytes, sheet: str, dictionary: dict | None) -> None:
+    """Check a data dictionary kept in the file, or offer to start one."""
+    if dictionary:
+        try:
+            findings = DD.check(filename, data, sheet, dictionary)
+        except Exception as error:  # noqa: BLE001 - the check is advice; never block the upload
+            st.caption(f"HuMeta couldn't check your data dictionary ({type(error).__name__}).")
+            return
+        fixes = [f for f in findings if f["level"] == "fix"]
+        title = (f"📋 Your data dictionary (sheet {dictionary['sheet']}): "
+                 + (f"{len(fixes)} thing(s) to fix" if fixes else "looks good") +
+                 (f", {len(findings) - len(fixes)} to check" if len(findings) > len(fixes) else ""))
+        with st.expander(title, expanded=bool(fixes)):
+            if not findings:
+                st.success("Every column has an entry, labels match the headers, values are described, and scores "
+                           "match their formulas.")
+            for f in findings:
+                where = f" · {f['column']}" if f["column"] else ""
+                st.markdown(("🔧 **Fix**" if f["level"] == "fix" else "🔎 **Check**") + where + "  \n" + f["message"])
+            if findings:
+                st.caption("Fix these in your file and upload it again, or carry on: HuMeta uses the dictionary as it "
+                           "is, and you can correct answers in Step 2.")
+            st.markdown(DD.GUIDE)
+        return
+    with st.expander("📋 No data dictionary found: start one (recommended)", expanded=False):
+        st.markdown("A **data dictionary** tells others what every column holds. HuMeta reads one from a sheet of "
+                    "your file, checks it against the data, and uses it to answer most of Step 2 for you.")
+        st.markdown(DD.GUIDE)
+        try:
+            starter = DD.starter(filename, data, sheet)
+        except Exception:  # noqa: BLE001
+            starter = None
+        if starter:
+            base = re.sub(r"\.[^.]+$", "", filename)
+            st.download_button("⬇️ Start a data dictionary (your file with a Data Dictionary sheet added)", starter,
+                               file_name=f"{base}-with-dictionary.xlsx", key=K + "dd_starter",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            st.caption("The new sheet has a column under each data column. Labels come from your headers; Type and "
+                       "Values are HuMeta's guesses from the data. Fill in the yellow cells (✏️), then upload the file "
+                       "again.")
