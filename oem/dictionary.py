@@ -412,8 +412,7 @@ def to_questions(dictionary: dict, raw_headers: list[str], formula_by_column: di
             group = header
         key = (group, kind, e["values"] if kind == "Matrix" else "")
         if kind == "TE" and group != header:  # a write-in answer within a group: its own question
-            text = f"{group}: {text}"
-            group = text
+            group = f"{group}: {text}"
             key = (group, kind, "")
         q = groups.get(key)
         if q is None:
@@ -423,8 +422,7 @@ def to_questions(dictionary: dict, raw_headers: list[str], formula_by_column: di
             elif kind in ("TE", "NUM"):
                 choices = []
             q = {"id": f"dd_{len(groups) + 1}", "tag": group, "type": "TE" if kind == "TE" else "Matrix" if kind ==
-                 "Matrix" else "MC", "selector": "MAVR" if kind == "MAVR" else "", "text": group if kind != "TE" or
-                 group != header else text, "block": group, "choices": choices, "statements": [], "columns": []}
+                 "Matrix" else "MC", "selector": "MAVR" if kind == "MAVR" else "", "text": group, "block": group, "choices": choices, "statements": [], "columns": []}
             groups[key] = q
             out.append(q)
         q["columns"].append((header, text))
