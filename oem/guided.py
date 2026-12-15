@@ -120,6 +120,11 @@ def options_text(choices: list[tuple]) -> str:
 
 
 # ------------------------------------------------------------------ the cards
+# Columns a data dictionary marks: (kind in "The other columns", why).
+MARKED = {"ignore": ("Leave out", "ignore, in your data dictionary"), "id": ("Participant ID", ""),
+          "demographic": ("Demographic", "")}
+
+
 def build_cards(rows: list[dict], questions: list[dict] | None = None, question_text: dict | None = None,
                 observed: dict | None = None, aliases: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
     """(cards, leftovers). A card is a group of data columns that answer one measure's questions:
@@ -142,6 +147,7 @@ def build_cards(rows: list[dict], questions: list[dict] | None = None, question_
     used: set[str] = set()
     cards: list[dict] = []
     calculated: dict[str, str] = {}
+    marked: dict[str, str] = {}
     # the participant ID, standard demographics (age, race and ethnicity, ...), and survey metadata aren't measures
     not_questions = {r["original"] for r in rows if r.get("standard")} | {
         r["original"] for r in rows if r["original"].strip().lower() in QUALTRICS_META | {"record_id": None}}
@@ -151,11 +157,17 @@ def build_cards(rows: list[dict], questions: list[dict] | None = None, question_
             found = []
             for c, t in q["columns"]:
                 headers = by_base.get(c.lower()) or ([aliases[c.lower()]] if c.lower() in aliases else [])
-                found += [(h, t) for h in dict.fromkeys(headers) if h not in used and h not in not_questions]
+                found += [(h, t) for h in dict.fromkeys(headers) if h not in used
+                          and (h not in not_questions or q.get("type") in MARKED)]
             cols = found
             if q.get("type") == "calc":  # a calculated field (REDCap): a score, not a question
                 for h, _ in cols:
                     calculated[h] = q.get("calculation", "")
+                continue
+            if q.get("type") in MARKED:  # from a data dictionary: left out, the participant ID, or a demographic
+                for h, _ in cols:
+                    marked[h] = q["type"]
+                used.update(h for h, _ in cols)
                 continue
             if not cols:
                 continue
@@ -198,6 +210,10 @@ def build_cards(rows: list[dict], questions: list[dict] | None = None, question_
         c.pop("_single", None)
     leftovers = []
     for r in rows:
+        if r["original"] in marked:
+            kind, why = MARKED[marked[r["original"]]]
+            leftovers.append({"header": r["original"], "letter": r["column"], "kind": kind, "why": why})
+            continue
         if r["original"] in used:
             continue
         meta = QUALTRICS_META.get(r["original"].strip().lower())
