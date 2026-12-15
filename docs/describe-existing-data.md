@@ -166,6 +166,15 @@ Published items are also found by their wording: if your items match a
 Library instrument's items word for word, Step 4 links the group to that
 instrument and fills in the item numbers for you.
 
+## A new version of an earlier dataset
+
+In the study details, **Previous version of this data set** takes the earlier version's DOI or web address. HuMeta
+records it as *Is new version of* (DataCite `IsNewVersionOf`, in `datacite.json`/`.xml` and `humeta.json`), adds
+"New version of" and a *Changes from the previous version* section to the README, and the next steps say how to keep
+the versions together: for an earlier version in the STEMEd+ Commons Library, choose **New version** on its record (the
+new data get their own DOI, and one DOI always points to the latest); otherwise add the link under **Related works**.
+A web address works when there is no DOI; the README notes the date it was checked.
+
 ## Data dictionaries (Step 1)
 
 If the data file has a **data dictionary** on its own sheet, HuMeta finds it, checks it against the data, and uses

@@ -423,3 +423,39 @@ def test_moving_columns_between_groups(lib):
     # renaming the group afterwards carries the moved column along
     renamed = {r["original"]: r for r in P.apply_groups(list(moved.values()), {motivations: {"name": "Outdoor motivations"}})}
     assert renamed["Other"]["construct"] == "Outdoor motivations" and renamed["Other"]["name"] == "other_outdoor_motivations"
+
+
+@pytest.mark.parametrize("typed,expected", [
+    ("https://doi.org/10.17613/abc12-3de45", {"identifier": "10.17613/abc12-3de45", "identifier_type": "DOI"}),
+    ("doi:10.5061/dryad.xyz", {"identifier": "10.5061/dryad.xyz", "identifier_type": "DOI"}),
+    ("https://example.org/data/icecream-2019", {"identifier": "https://example.org/data/icecream-2019",
+                                                 "identifier_type": "URL"}),
+    ("", None)])
+def test_version_link(typed, expected):
+    assert P.version_link(typed) == expected
+
+
+def test_version_link_rejects_other_text():
+    with pytest.raises(ValueError, match="DOI"):
+        P.version_link("the old spreadsheet")
+
+
+@pytest.mark.parametrize("previous", [{"identifier": "10.17613/abc12-3de45", "identifier_type": "DOI"},
+                                      {"identifier": "https://example.org/data/old", "identifier_type": "URL"}])
+def test_new_version_of_an_earlier_dataset(lib, previous):
+    rows = P.suggest(table(), PAPER, lib)
+    s = {**study(), "previous_version": previous, "version_changes": "Added a data dictionary."}
+    files = P.build_package(rows, s, lib)
+    record = json.loads(files["humeta.json"])
+    assert {**previous, "relation": "IsNewVersionOf"} in record["resource"]["related"]
+    datacite = json.loads(files["datacite.json"])
+    found = json.dumps(datacite)
+    assert '"relationType": "IsNewVersionOf"' in found and previous["identifier"] in found
+    readme = files["README.md"].decode()
+    assert f"New version of: [{previous['identifier']}]" in readme
+    assert "## Changes from the previous version\n\nAdded a data dictionary." in readme
+    assert ("web address checked" in readme) == (previous["identifier_type"] == "URL")
+    steps = " ".join(text for _, text in P.next_steps(record))
+    assert "*Is new version of*" in steps
+    assert ("Open that record in the STEMEd+ Commons Library" in steps) == (previous["identifier_type"] == "DOI")
+    assert ("identifier type set to URL" in steps) == (previous["identifier_type"] == "URL")
