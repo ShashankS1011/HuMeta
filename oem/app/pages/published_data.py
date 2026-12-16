@@ -328,6 +328,9 @@ def _step(run: dict, n: int):
     title, _, why, _ = STEPS[n - 1]
     with st.container(key=f"{K}step_{n}"):
         st.header(f"Step {n} · {title}")
+        if st.session_state.get(K + "example"):  # on every step, not only at the top of the page
+            st.markdown(f":orange-background[🍦 **Example walkthrough** with made-up data: step {n} of {len(STEPS)}.] "
+                        "Nothing here is real or sent anywhere.")
         st.caption(why)
         try:
             yield
@@ -353,7 +356,8 @@ def _navigation(top, run: dict) -> None:
     visited.add(current)
     title, short = STEPS[current - 1][:2]
     with top:
-        st.progress(current / len(STEPS), text=f"**Step {current} of {len(STEPS)}** · {title}")
+        example = " · 🍦 Example (made-up data)" if ss.get(K + "example") else ""
+        st.progress(current / len(STEPS), text=f"**Step {current} of {len(STEPS)}** · {title}{example}")
         cols = st.columns(len(STEPS))
         for n, (_, name, _, _) in enumerate(STEPS, 1):
             done = n in visited and n < reached and n != current  # seen, and finished enough to go on
