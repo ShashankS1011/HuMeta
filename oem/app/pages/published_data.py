@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+from contextlib import contextmanager
 import json
 import re
 
@@ -20,7 +21,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from oem import credit, notify
+from oem import credit, notify, usage
 from oem import doi_lookup as DL
 from oem import glossary as W
 from oem import dictionary as DD
@@ -32,7 +33,7 @@ from oem import measures_template as MT
 from oem import published as PD
 from oem import recommend as R
 from oem.app.common import (notify_token, open_review_pull_request, public_submission_warning, render_credit_fields,
-                            render_notify_field)
+                            render_notify_field, scroll_to_top)
 from oem.app.profile_form import library
 
 K = "m7_"
@@ -68,202 +69,216 @@ def _profile():
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.title("7. Describe Existing Data")
-    st.markdown(
-        "Already have data? Use this module for any study whose data are already collected: **published or not**, "
-        "including finished studies still being written up and theses. Upload the **data file** and, if there is one, "
-        "the **paper or report**. HuMeta proposes a name, label, construct, response scale and item wording for every column; you "
-        "check each one; and you download metadata to deposit with the data. Anything new (constructs, instruments, "
-        "scales) can then go to the HuMeta Library for review.")
-    st.info("🔒 Your files stay in this session. HuMeta doesn't store them or send them anywhere. A Library "
-            "suggestion (the last step, optional) carries metadata only: names, labels, item wording, and counts.")
-    _start()
-    _what_you_need()
+    if st.session_state.get(K + "example"):
+        _example_banner()
+    top = st.container()  # where you are: filled in at the end, once HuMeta knows how far you can go
+    with st.container(key=K + "intro"):  # shown with Step 1 only
+        st.markdown(
+            "Already have data? Use this module for any study whose data are already collected: **published or not**, "
+            "including finished studies still being written up and theses. Upload the **data file** and, if there is "
+            "one, the **paper or report**. HuMeta proposes a name, label, construct, response scale and item wording for "
+            "every column; you check each one; and you download metadata to deposit with the data. Anything new "
+            "(constructs, instruments, scales) can then go to the HuMeta Library for review.")
+        st.info("🔒 Your files stay in this session. HuMeta doesn't store them or send them anywhere. A Library "
+                "suggestion (the last step, optional) carries metadata only: names, labels, item wording, and counts.")
+        if not st.session_state.get(K + "example"):
+            _start()
+        _what_you_need()
+        st.caption("New to metadata? **📖 Words HuMeta uses**, in the sidebar, explains every term in plain language. "
+                   "Hover over a ❔ beside a box for a short note.")
+        st.divider()
     with st.sidebar:
         with st.expander("📖 Words HuMeta uses", expanded=False):
             st.markdown(W.markdown())
-    st.caption("New to metadata? **📖 Words HuMeta uses**, in the sidebar, explains every term in plain language. "
-               "Hover over a ❔ beside a box for a short note.")
-    st.divider()
+    run = {"reached": 0, "slots": {}}
+    _steps(run, publish_disabled, publish_hint)
+    _navigation(top, run)  # not reached after an error: then every step shows, as before
 
-    st.header("Step 1 · Your paper and your data file")
-    st.subheader("1a · The paper or report (optional)")
-    paper_only = _paper_step()
-    st.subheader("1b · Your data file")
-    upload = _uploader("Data file (CSV or Excel)", type=["csv", "tsv", "xlsx", "xlsm"], key=K + "data")
-    if not upload:
-        st.caption("Upload the data file to continue.")
-        return
-    data = upload.getvalue()
-    try:
-        sheets = PD.read_table(upload.name, data)
-    except ValueError as error:
-        st.error(str(error))
-        return
-    try:
-        grids = DD.read_grids(upload.name, data)
-        found = DD.find_dictionary(grids, "")
-    except Exception:  # noqa: BLE001 - a dictionary is optional; the data still loads
-        grids, found = {}, None
-    choices = [s_ for s_ in sheets if not found or s_ != found["sheet"]] or list(sheets)
-    sheet = st.selectbox("Sheet to describe", choices, key=K + "sheet") if len(choices) > 1 else choices[0]
-    df = sheets[sheet]
-    if df.empty or len(df.columns) < 2:
-        st.error("That sheet has no table. Check that the column names are in the first row.")
-        return
-    people, summary = PD.participant_rows(df)
-    st.success(f"Read **{len(df.columns)} columns** and **{len(people)} rows** from {upload.name}"
-               + (f" (sheet {sheet})" if len(sheets) > 1 else "") + ".")
-    if summary:
-        st.warning(f"{len(summary)} row(s) look like summaries (no ID, or percentages), so HuMeta leaves them out of "
-                   f"the counts: spreadsheet row(s) {', '.join(str(i + 2) for i in summary[:12])}"
-                   + (" ..." if len(summary) > 12 else "") + ". Remove them from the shared file, or explain them in "
-                   "the README.")
-    others = [s_ for s_ in sheets if s_ != sheet and not (found and s_ == found["sheet"])]
-    if others:
-        st.caption("Other sheets (" + ", ".join(others) + "): describe them in the README, or come back and choose "
-                   "them here.")
-    dictionary = DD.find_dictionary(grids, sheet) if grids else None
-    if dictionary:
-        st.caption(f"📋 Found a data dictionary on the sheet *{dictionary['sheet']}*: Step 2 checks it and uses it.")
 
-    st.header("Step 2 · Describe your measures")
-    st.markdown("Now tell HuMeta what your columns are. For each set of questions, it needs:\n\n"
-                "* **what they measure**, such as *love for ice cream* (researchers call this the *construct*);\n"
-                "* **the survey or tool they came from**: a published one, or one your team wrote (the *instrument*);\n"
-                "* **the questions** (the *items*: usually one column each) and **their answer options**;\n"
-                "* **any calculated score**, such as a total or a mean, and how it's calculated.")
-    route = st.radio("**First, choose how you'll describe them**", [GUIDED, TEMPLATE], key=K + "route",
-                     captions=["HuMeta reads what you give it below (a data dictionary, your survey file, or both), "
-                               "groups your columns, and asks a few questions about each group. Best for most people. "
-                               "You can save your answers as a measures template at the end.",
-                               "Fill in HuMeta's Excel template (a Measures sheet and an Items sheet) on your own "
-                               "computer, then upload it. Also the way to bring back a template you saved earlier."])
-    if route == TEMPLATE:
-        st.markdown("**1. Download the template.** It already lists every column of your data. If you have a data "
-                    "dictionary or your instrument, add them under *Optional* first, so HuMeta fills in what it can.  \n"
-                    "**2. Fill it in** in Excel: one row per measure on the *Measures* sheet; on the *Items* sheet, say "
-                    "what each column is. The *Start here* sheet explains every column.  \n"
-                    "**3. Upload the filled-in template** below.")
-    sources = _measure_sources(route, upload.name, data, sheet, grids, dictionary, df)
-    questions, text = sources["questions"], "\n".join(t for t in (sources["text"], paper_only) if t).strip()
-    facts = PD.paper_facts("\n".join(t for t in (paper_only, sources["pasted"]) if t))
-    meta = st.session_state.get(K + "paper_meta")
-    if meta:
-        facts["doi"] = meta["doi"]
+def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
+    """The six steps, in order. Each step appears once the one before it is done; all of them stay on the page (so
+    nothing typed is forgotten), and _navigation shows one at a time."""
+    with _step(run, 1):
+        st.subheader("1a · The paper or report (optional)")
+        paper_only = _paper_step()
+        st.subheader("1b · Your data file")
+        upload = _uploader("Data file (CSV or Excel)", type=["csv", "tsv", "xlsx", "xlsm"], key=K + "data")
+        if not upload:
+            st.caption("Upload the data file to continue.")
+            return
+        data = upload.getvalue()
+        try:
+            sheets = PD.read_table(upload.name, data)
+        except ValueError as error:
+            st.error(str(error))
+            return
+        try:
+            grids = DD.read_grids(upload.name, data)
+            found = DD.find_dictionary(grids, "")
+        except Exception:  # noqa: BLE001 - a dictionary is optional; the data still loads
+            grids, found = {}, None
+        choices = [s_ for s_ in sheets if not found or s_ != found["sheet"]] or list(sheets)
+        sheet = st.selectbox("Sheet to describe", choices, key=K + "sheet") if len(choices) > 1 else choices[0]
+        df = sheets[sheet]
+        if df.empty or len(df.columns) < 2:
+            st.error("That sheet has no table. Check that the column names are in the first row.")
+            return
+        people, summary = PD.participant_rows(df)
+        st.success(f"Read **{len(df.columns)} columns** and **{len(people)} rows** from {upload.name}"
+                   + (f" (sheet {sheet})" if len(sheets) > 1 else "") + ".")
+        if summary:
+            st.warning(f"{len(summary)} row(s) look like summaries (no ID, or percentages), so HuMeta leaves them out of "
+                       f"the counts: spreadsheet row(s) {', '.join(str(i + 2) for i in summary[:12])}"
+                       + (" ..." if len(summary) > 12 else "") + ". Remove them from the shared file, or explain them in "
+                       "the README.")
+        others = [s_ for s_ in sheets if s_ != sheet and not (found and s_ == found["sheet"])]
+        if others:
+            st.caption("Other sheets (" + ", ".join(others) + "): describe them in the README, or come back and choose "
+                       "them here.")
+        dictionary = DD.find_dictionary(grids, sheet) if grids else None
+        if dictionary:
+            st.caption(f"📋 Found a data dictionary on the sheet *{dictionary['sheet']}*: Step 2 checks it and uses it.")
 
-    lib = library()
-    aliases = st.session_state.setdefault(K + "aliases", {})
-    sig = hashlib.sha1(data + sheet.encode() + text.encode() + str(len(questions)).encode()
-                       + repr(sorted(aliases.items())).encode()).hexdigest()
-    observed = {c: sorted(set(people[c]) - {""}) for c in people.columns}
-    if st.session_state.get(K + "sig") != sig:
-        st.session_state[K + "sig"] = sig
-        st.session_state[K + "suggested"] = PD.suggest(df, text, lib)
-        st.session_state[K + "cards"] = G.build_cards(st.session_state[K + "suggested"], questions,
-                                                      df.attrs.get("question_text"), observed, aliases)
-    suggested = st.session_state[K + "suggested"]
-    if route == TEMPLATE:
-        template = _template_upload(suggested, observed)
-    else:
-        if questions:
-            _match_report(suggested, questions, aliases)
-        _timepoints(suggested)
-        st.markdown("#### Answer HuMeta's questions")
-        template = _guided(st.session_state[K + "cards"], suggested, observed)
-    if template is None:
-        st.info("⏸️ **Describe your measures to continue.** Module 7 continues once every group has its answers.")
-        return
-    file_tp = st.session_state.get(K + "file_tp", "")
-    if file_tp and route == TEMPLATE:  # this whole file is one time point
-        template = {**template, "columns": [{**c, "timepoint": c.get("timepoint") or file_tp} for c in template["columns"]]}
-    tsig = hashlib.sha1(repr(template).encode() + sig.encode()).hexdigest()
-    if st.session_state.get(K + "tsig") != tsig:
-        st.session_state[K + "tsig"] = tsig
-        rows, extra = MT.apply_template(suggested, template, lib)
-        st.session_state[K + "rows"] = rows
-        _load_template_answers(extra, lib)
-    st.success(f"{len(template['constructs'])} construct(s), {len(template['measures'])} measure(s), "
-               f"{len(template['columns'])} column(s) described. Check the details in Step 4.")
+    with _step(run, 2):
+        st.markdown("Now tell HuMeta what your columns are. For each set of questions, it needs:\n\n"
+                    "* **what they measure**, such as *love for ice cream* (researchers call this the *construct*);\n"
+                    "* **the survey or tool they came from**: a published one, or one your team wrote (the *instrument*);\n"
+                    "* **the questions** (the *items*: usually one column each) and **their answer options**;\n"
+                    "* **any calculated score**, such as a total or a mean, and how it's calculated.")
+        route = st.radio("**First, choose how you'll describe them**", [GUIDED, TEMPLATE], key=K + "route",
+                         captions=["HuMeta reads what you give it below (a data dictionary, your survey file, or both), "
+                                   "groups your columns, and asks a few questions about each group. Best for most people. "
+                                   "You can save your answers as a measures template at the end.",
+                                   "Fill in HuMeta's Excel template (a Measures sheet and an Items sheet) on your own "
+                                   "computer, then upload it. Also the way to bring back a template you saved earlier."])
+        if route == TEMPLATE:
+            st.markdown("**1. Download the template.** It already lists every column of your data. If you have a data "
+                        "dictionary or your instrument, add them under *Optional* first, so HuMeta fills in what it can.  \n"
+                        "**2. Fill it in** in Excel: one row per measure on the *Measures* sheet; on the *Items* sheet, say "
+                        "what each column is. The *Start here* sheet explains every column.  \n"
+                        "**3. Upload the filled-in template** below.")
+        sources = _measure_sources(route, upload.name, data, sheet, grids, dictionary, df)
+        questions, text = sources["questions"], "\n".join(t for t in (sources["text"], paper_only) if t).strip()
+        facts = PD.paper_facts("\n".join(t for t in (paper_only, sources["pasted"]) if t))
+        meta = st.session_state.get(K + "paper_meta")
+        if meta:
+            facts["doi"] = meta["doi"]
 
-    st.header("Step 3 · About the dataset")
-    study = _study_form(facts, len(people), meta)
+        lib = library()
+        aliases = st.session_state.setdefault(K + "aliases", {})
+        sig = hashlib.sha1(data + sheet.encode() + text.encode() + str(len(questions)).encode()
+                           + repr(sorted(aliases.items())).encode()).hexdigest()
+        observed = {c: sorted(set(people[c]) - {""}) for c in people.columns}
+        if st.session_state.get(K + "sig") != sig:
+            st.session_state[K + "sig"] = sig
+            st.session_state[K + "suggested"] = PD.suggest(df, text, lib)
+            st.session_state[K + "cards"] = G.build_cards(st.session_state[K + "suggested"], questions,
+                                                          df.attrs.get("question_text"), observed, aliases)
+        suggested = st.session_state[K + "suggested"]
+        if route == TEMPLATE:
+            template = _template_upload(suggested, observed)
+        else:
+            if questions:
+                _match_report(suggested, questions, aliases)
+            _timepoints(suggested)
+            st.markdown("#### Answer HuMeta's questions")
+            template = _guided(st.session_state[K + "cards"], suggested, observed)
+        if template is None:
+            st.info("⏸️ **Describe your measures to continue.** Module 7 continues once every group has its answers.")
+            return
+        file_tp = st.session_state.get(K + "file_tp", "")
+        if file_tp and route == TEMPLATE:  # this whole file is one time point
+            template = {**template, "columns": [{**c, "timepoint": c.get("timepoint") or file_tp} for c in template["columns"]]}
+        tsig = hashlib.sha1(repr(template).encode() + sig.encode()).hexdigest()
+        if st.session_state.get(K + "tsig") != tsig:
+            st.session_state[K + "tsig"] = tsig
+            rows, extra = MT.apply_template(suggested, template, lib)
+            st.session_state[K + "rows"] = rows
+            # which columns need a look, decided once, so a column stays in its table while it's fixed
+            st.session_state[K + "look"] = {r["original"]: PD.needs_look(r) for r in rows if PD.needs_look(r)}
+            _load_template_answers(extra, lib)
+        st.success(f"{len(template['constructs'])} construct(s), {len(template['measures'])} measure(s), "
+                   f"{len(template['columns'])} column(s) described. Check the details in Step 4.")
 
-    st.header("Step 4 · Check the groups, then every column")
-    st.subheader("4a · Groups of columns")
-    st.markdown("Columns that belong together, such as the tick boxes of one question or the items of one scale, "
-                "form a **group**: one row below. Give each group a clear **name** (what it measures), a "
-                "**one-sentence definition**, and the **question** participants were asked; every column in the group "
-                "gets them. HuMeta filled in what it could: change anything that's wrong. Scores calculated from a "
-                "group's items (a total, a mean, a sum of codes) are listed apart, under *Calculated scores*; their "
-                "formulas are in 4b.")
-    moves = st.session_state.setdefault(K + "moves", {})
-    moved = PD.move_columns(st.session_state[K + "rows"], moves)
-    _repeated_names(moved)
-    edits = _group_table(moved)
-    _move_control(moved, edits, moves)
-    st.session_state[K + "rows_grouped"] = PD.apply_groups(moved, edits)
-    st.subheader("4b · Every column")
-    st.markdown(
-        "One row per column of your file, with what HuMeta proposes. **Change anything that's wrong**, and untick "
-        "*Include* for columns you won't share (names, emails, scratch columns).")
-    with st.expander("❔ What the table's columns mean"):
-        st.markdown("\n".join(f"* **{W.TERMS[k][0]}**: {W.TERMS[k][2]}" for k in (
-            "name", "label", "group", "scale", "item_text", "source", "sensitivity"))
-                    + "\n* Rename groups in 4a, and move a column to another group with *Move columns* there.")
-    # the proposals stay fixed in session state; the table keeps the researcher's edits on top of them
-    rows = _review_table(st.session_state[K + "rows_grouped"], lib)
-    _groups_and_scales(rows, study, lib)
-    _same_items(rows, study, lib)
-    rows = PD.standardize(rows, study, lib)  # shared names for instrument items and items matched in the catalog
+    with _step(run, 3):
+        study = _study_form(facts, len(people), meta)
 
-    st.header("Step 5 · Check and download")
-    issues = PD.problems(rows, study)
-    if issues:
-        _fix_these(issues, rows)
-        return
-    try:
-        files = PD.build_package(rows, study, lib, _profile())
-    except ValueError as error:
-        st.error(str(error))
-        return
-    dictionary = pd.read_csv(io.BytesIO(files["data-dictionary.csv"]), dtype=str).fillna("")
-    st.success(f"Ready: metadata for {len(dictionary)} variables in {len(files)} files.")
-    st.caption("This is your data dictionary: one row per column you're sharing. Look it over once more; to change "
-               "something, go back to Step 4.")
-    st.dataframe(dictionary, hide_index=True, use_container_width=True)
-    checks = profile_model.validate(json.loads(files["humeta.json"]))
-    errors = [i for i in checks if i.severity == "error"]
-    if errors:
-        with st.expander(f"⚠️ {len(errors)} thing(s) to check before you share", expanded=True):
-            st.caption("You can download now; these are worth fixing before the data go public. Most are filled in "
-                       "under Step 3 (ethics and sharing).")
-            for i in errors:
-                st.markdown(f"* **{_field_name(i.element)}**: "
-                            + ("not filled in yet." if i.message.strip() == "Required." else i.message))
-    slug = re.sub(r"[^a-z0-9]+", "-", study["title"].lower()).strip("-")[:40] or "dataset"
-    st.download_button("⬇️ Download the metadata (.zip)", PD.zip_package(files), file_name=f"HuMeta-metadata-{slug}.zip",
-                       mime="application/zip", type="primary")
-    with st.expander("What's in the .zip, and what to do with each file"):
-        st.dataframe(pd.DataFrame([{"File": n, "What it is": w, "What to do": PD.WHAT_TO_DO.get(n, "")}
-                                   for n, w in PD.WHAT_YOU_GET]), hide_index=True, use_container_width=True)
-    with st.container(border=True):
-        st.markdown("**Optional: your data with HuMeta column names.** A copy of your data file with only the columns "
-                    "you included, renamed to the HuMeta names above, without summary rows. If you share this copy, "
-                    "your columns match every other study that uses the same names. Made here in your session; "
-                    "HuMeta keeps nothing. Check it against the original before sharing.")
-        st.download_button("⬇️ Data with HuMeta column names (.csv)", PD.renamed_data(df, rows),
-                           file_name=f"{slug}-humeta-names.csv", mime="text/csv", key=K + "renamed")
-    st.subheader("What to do with the files")
-    st.caption("The same steps are in START-HERE.md in the .zip.")
-    with st.container(border=True):
-        st.markdown("\n".join(f"{n}. **{title}.** {body}" for n, (title, body)
-                               in enumerate(PD.next_steps(json.loads(files["humeta.json"])), 1)))
+    with _step(run, 4):
+        st.subheader("4a · Groups of columns")
+        st.markdown("Columns that belong together, such as the tick boxes of one question or the items of one scale, "
+                    "form a **group**: one row below. Give each group a clear **name** (what it measures), a "
+                    "**one-sentence definition**, and the **question** participants were asked; every column in the group "
+                    "gets them. HuMeta filled in what it could: change anything that's wrong. Scores calculated from a "
+                    "group's items (a total, a mean, a sum of codes) are listed apart, under *Calculated scores*; their "
+                    "formulas are in 4b.")
+        moves = st.session_state.setdefault(K + "moves", {})
+        moved = PD.move_columns(st.session_state[K + "rows"], moves)
+        _repeated_names(moved)
+        edits = _group_table(moved)
+        _move_control(moved, edits, moves)
+        st.session_state[K + "rows_grouped"] = PD.apply_groups(moved, edits)
+        st.subheader("4b · Every column")
+        st.markdown(
+            "One row per column of your file, with what HuMeta proposes. **Change anything that's wrong**, and untick "
+            "*Include* for columns you won't share (names, emails, scratch columns).")
+        with st.expander("❔ What the table's columns mean"):
+            st.markdown("\n".join(f"* **{W.TERMS[k][0]}**: {W.TERMS[k][2]}" for k in (
+                "name", "label", "group", "scale", "item_text", "source", "sensitivity"))
+                        + "\n* Rename groups in 4a, and move a column to another group with *Move columns* there.")
+        # the proposals stay fixed in session state; the table keeps the researcher's edits on top of them
+        rows = _review_table(st.session_state[K + "rows_grouped"], lib)
+        _groups_and_scales(rows, study, lib)
+        _same_items(rows, study, lib)
+        rows = PD.standardize(rows, study, lib)  # shared names for instrument items and items matched in the catalog
 
-    st.header("Step 6 · Add to the HuMeta Library (optional)")
-    st.subheader("6a · What's new: constructs, instruments, scales")
-    _suggest_additions(rows, study, lib, publish_disabled, publish_hint)
-    st.subheader("6b · Your survey, protocol, or coding scheme")
-    _contribute_instrument(rows, study, lib, publish_disabled, publish_hint)
+    with _step(run, 5):
+        issues = PD.problems(rows, study)
+        if issues:
+            _fix_these(issues, rows)
+            return
+        try:
+            files = PD.build_package(rows, study, lib, _profile())
+        except ValueError as error:
+            st.error(str(error))
+            return
+        dictionary = pd.read_csv(io.BytesIO(files["data-dictionary.csv"]), dtype=str).fillna("")
+        st.success(f"Ready: metadata for {len(dictionary)} variables in {len(files)} files.")
+        st.caption("This is your data dictionary: one row per column you're sharing. Look it over once more; to change "
+                   "something, go back to Step 4.")
+        st.dataframe(dictionary, hide_index=True, use_container_width=True)
+        checks = profile_model.validate(json.loads(files["humeta.json"]))
+        errors = [i for i in checks if i.severity == "error"]
+        if errors:
+            with st.expander(f"⚠️ {len(errors)} thing(s) to check before you share", expanded=True):
+                st.caption("You can download now; these are worth fixing before the data go public. Most are filled in "
+                           "under Step 3 (ethics and sharing).")
+                for i in errors:
+                    st.markdown(f"* **{_field_name(i.element)}**: "
+                                + ("not filled in yet." if i.message.strip() == "Required." else i.message))
+        slug = re.sub(r"[^a-z0-9]+", "-", study["title"].lower()).strip("-")[:40] or "dataset"
+        st.download_button("⬇️ Download the metadata (.zip)", PD.zip_package(files), file_name=f"HuMeta-metadata-{slug}.zip",
+                           mime="application/zip", type="primary")
+        with st.expander("What's in the .zip, and what to do with each file"):
+            st.dataframe(pd.DataFrame([{"File": n, "What it is": w, "What to do": PD.WHAT_TO_DO.get(n, "")}
+                                       for n, w in PD.WHAT_YOU_GET]), hide_index=True, use_container_width=True)
+        with st.container(border=True):
+            st.markdown("**Optional: your data with HuMeta column names.** A copy of your data file with only the columns "
+                        "you included, renamed to the HuMeta names above, without summary rows. If you share this copy, "
+                        "your columns match every other study that uses the same names. Made here in your session; "
+                        "HuMeta keeps nothing. Check it against the original before sharing.")
+            st.download_button("⬇️ Data with HuMeta column names (.csv)", PD.renamed_data(df, rows),
+                               file_name=f"{slug}-humeta-names.csv", mime="text/csv", key=K + "renamed")
+        st.subheader("What to do with the files")
+        st.caption("The same steps are in START-HERE.md in the .zip.")
+        with st.container(border=True):
+            st.markdown("\n".join(f"{n}. **{title}.** {body}" for n, (title, body)
+                                   in enumerate(PD.next_steps(json.loads(files["humeta.json"])), 1)))
+
+    with _step(run, 6):
+        st.subheader("6a · What's new: constructs, instruments, scales")
+        _suggest_additions(rows, study, lib, publish_disabled, publish_hint)
+        st.subheader("6b · Your survey, protocol, or coding scheme")
+        _contribute_instrument(rows, study, lib, publish_disabled, publish_hint)
 
 
 FIELD_NAMES = {"human_subjects_review": "Ethics review", "consent": "Consent to take part",
@@ -277,6 +292,88 @@ def _field_name(element: str) -> str:
     parts = [x for x in re.split(r"[.\[\]]", element or "") if x and not x.isdigit()]
     last = parts[-1] if parts else element
     return FIELD_NAMES.get(last) or last.replace("_", " ").capitalize()
+
+
+STEPS = [  # (title, short name, why it matters, what's needed to go on)
+    ("Your paper and your data file", "Files",
+     "HuMeta reads your data file, and the paper if there is one, so it can propose a description for every column.",
+     "Upload your data file to go on."),
+    ("Describe your measures", "Measures",
+     "Here HuMeta learns what your columns mean: the most important step, and usually the longest.",
+     "Answer every group's questions (or upload your filled-in template) to go on."),
+    ("About the dataset", "Dataset",
+     "What people see first when they find your data: title, authors, and how the data were collected and may be "
+     "shared.", ""),
+    ("Check the groups, then every column", "Columns",
+     "HuMeta's proposals, for you to check. Anything wrong here ends up in your files, so it's worth a careful look.",
+     ""),
+    ("Check and download", "Download", "Your metadata files, ready to share with your data.",
+     "Fix the list above to go on. (Step 6 is optional.)"),
+    ("Add to the HuMeta Library (optional)", "Library",
+     "Share what's new (constructs, instruments, answer options) so others can reuse them and studies get linked.",
+     ""),
+]
+
+
+@contextmanager
+def _step(run: dict, n: int):
+    """One step: its own section of the page (key m7_step_<n>, so it can be shown or hidden), a heading, why it
+    matters, and a place at the bottom for Back and Next."""
+    run["reached"] = max(run["reached"], n)
+    title, _, why, _ = STEPS[n - 1]
+    with st.container(key=f"{K}step_{n}"):
+        st.header(f"Step {n} · {title}")
+        st.caption(why)
+        try:
+            yield
+        finally:
+            run["slots"][n] = st.container()
+
+
+def _go(n: int) -> None:
+    st.session_state[K + "step"] = n
+    st.session_state[K + "scroll"] = True
+
+
+def _navigation(top, run: dict) -> None:
+    """Show one step at a time: a progress bar and step buttons at the top, Back and Next at the bottom of each step.
+    Every step stays on the page, hidden, so nothing typed or uploaded is forgotten. You can't go past the first step
+    that isn't done; if an earlier step comes undone, HuMeta takes you back to it."""
+    ss, reached = st.session_state, run["reached"]
+    if not reached:
+        return
+    current = max(1, min(int(ss.get(K + "step", 1)), reached))
+    ss[K + "step"] = current
+    title, short = STEPS[current - 1][:2]
+    with top:
+        st.progress(current / len(STEPS), text=f"**Step {current} of {len(STEPS)}** · {title}")
+        cols = st.columns(len(STEPS))
+        for n, (_, name, _, _) in enumerate(STEPS, 1):
+            cols[n - 1].button(("✅ " if n < reached and n != current else "") + f"{n}. {name}", key=f"{K}go_{n}",
+                               disabled=n > reached, type="primary" if n == current else "secondary",
+                               use_container_width=True, on_click=_go, args=(n,))
+    for n, slot in run["slots"].items():
+        with slot:
+            st.divider()
+            c1, c2 = st.columns(2)
+            if n > 1:
+                c1.button(f"← Back to Step {n - 1}", key=f"{K}back_{n}", on_click=_go, args=(n - 1,))
+            if n < len(STEPS):
+                if reached > n:
+                    c2.button(f"Next: Step {n + 1} · {STEPS[n][1]} →", key=f"{K}next_{n}", type="primary",
+                              on_click=_go, args=(n + 1,))
+                elif STEPS[n - 1][3]:
+                    c2.caption(STEPS[n - 1][3])
+    hide = [f".st-key-{K}step_{n}" for n in range(1, len(STEPS) + 1) if n != current]
+    hide += [f".st-key-{K}intro"] if current > 1 else []
+    st.html("<style>" + ", ".join(hide) + " {display: none !important;}</style>")
+    counted = ss.setdefault(K + "counted", set())
+    if current not in counted:  # how far people get: anonymous, only when counting is on (oem/usage.py)
+        counted.add(current)
+        usage.count(usage.path(ss.get("app_mode", ""), "example-step" if ss.get(K + "example") else "step",
+                               f"{current}-{short}"), event=True)
+    if ss.pop(K + "scroll", False):
+        scroll_to_top()
 
 
 def _fix_these(issues: list[str], rows: list[dict]) -> None:
@@ -327,14 +424,6 @@ def _uploader(label: str, **kw):
 def _start() -> None:
     """What do you have? Says what HuMeta will ask for and roughly how long it takes; or try the made-up example."""
     ss = st.session_state
-    if ss.get(K + "example"):
-        with st.container(border=True):
-            st.markdown("🍦 **You're trying HuMeta with made-up data**: a short survey about loving ice cream (20 "
-                        "pretend students), and the survey file it came from. Click through every step; nothing you "
-                        "do here is sent anywhere.")
-            if st.button("Stop the example and use my own data", key=K + "example_off"):
-                _reset()
-        return
     with st.container(border=True):
         st.markdown("#### What do you have?")
         c1, c2 = st.columns([3, 2])
@@ -349,7 +438,17 @@ def _start() -> None:
                 _reset(rerun=False)
                 ss[K + "example"] = True
                 ss[K + "route"] = GUIDED
+                usage.count(usage.path(ss.get("app_mode", ""), "try-the-example"), event=True)
                 st.rerun()
+
+
+def _example_banner() -> None:
+    with st.container(border=True):
+        st.markdown("🍦 **You're trying HuMeta with made-up data**: a short survey about loving ice cream (20 pretend "
+                    "students), and the survey file it came from. Click through every step; nothing you do here is "
+                    "sent anywhere.")
+        if st.button("Stop the example and use my own data", key=K + "example_off"):
+            _reset()
 
 
 def _on_start() -> None:
@@ -485,30 +584,55 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
 
 
 def _review_table(rows: list[dict], lib) -> list[dict]:
+    """Step 4b: the columns that need a look first, then (folded away) the ones HuMeta is confident about. Which table
+    a column is in comes from HuMeta's proposal, so a column stays put while you fix it. Returns every row, edited, in
+    the file's order."""
     scales = sorted(set(lib.scales) | {f"likert{k}" for k in range(3, 8)} | {"present01", ""}
                     | set(st.session_state.get(K + "custom_scales") or {}))
-    edited = st.data_editor(
-        pd.DataFrame(rows), key=K + "table", hide_index=True, use_container_width=True, num_rows="fixed",
-        column_order=["include", "column", "original", "construct", "name", "label", "observed", "scale", "item_text",
-                      "source", "sensitivity", "notes"],
-        disabled=["column", "original", "observed", "construct"],
-        column_config={
-            "include": st.column_config.CheckboxColumn("Include", width="small",
-                                                       help="Untick to leave the column out of the shared data."),
-            "column": st.column_config.TextColumn("Col", width="small"),
-            "original": st.column_config.TextColumn("Original header"),
-            "observed": st.column_config.TextColumn("What's in it"),
-            "construct": st.column_config.TextColumn("Group (what it measures)", help=W.explain("construct")),
-            "name": st.column_config.TextColumn("HuMeta name", help=W.explain("name")),
-            "label": st.column_config.TextColumn("Short label", help=W.explain("label")),
-            "scale": st.column_config.SelectboxColumn("Answer options", options=scales, help=W.explain("scale")),
-            "sensitivity": st.column_config.SelectboxColumn("Could it identify someone?", options=list(PD.SENSITIVITY),
-                                                            help=W.explain("sensitivity")),
-            "item_text": st.column_config.TextColumn("Question wording", width="large", help=W.explain("item_text")),
-            "source": st.column_config.TextColumn("Published source", help=W.explain("source")),
-            "notes": st.column_config.TextColumn("Notes"),
-        })
-    return edited.fillna("").to_dict("records")
+    config = {
+        "include": st.column_config.CheckboxColumn("Include", width="small",
+                                                   help="Untick to leave the column out of the shared data."),
+        "why": st.column_config.TextColumn("Why look", help="What HuMeta wasn't sure about."),
+        "column": st.column_config.TextColumn("Col", width="small"),
+        "original": st.column_config.TextColumn("Original header"),
+        "observed": st.column_config.TextColumn("What's in it"),
+        "construct": st.column_config.TextColumn("Group (what it measures)", help=W.explain("construct")),
+        "name": st.column_config.TextColumn("HuMeta name", help=W.explain("name")),
+        "label": st.column_config.TextColumn("Short label", help=W.explain("label")),
+        "scale": st.column_config.SelectboxColumn("Answer options", options=scales, help=W.explain("scale")),
+        "sensitivity": st.column_config.SelectboxColumn("Could it identify someone?", options=list(PD.SENSITIVITY),
+                                                        help=W.explain("sensitivity")),
+        "item_text": st.column_config.TextColumn("Question wording", width="large", help=W.explain("item_text")),
+        "source": st.column_config.TextColumn("Published source", help=W.explain("source")),
+        "notes": st.column_config.TextColumn("Notes"),
+    }
+    order = ["include", "column", "original", "construct", "name", "label", "observed", "scale", "item_text", "source",
+             "sensitivity", "notes"]
+
+    def table(part: list[dict], name: str, first: list[str]) -> list[dict]:
+        shape = hashlib.sha1("|".join(r["original"] for r in part).encode()).hexdigest()[:8]
+        edited = st.data_editor(pd.DataFrame(part), key=f"{K}table_{name}_{shape}", hide_index=True,
+                                use_container_width=True, num_rows="fixed", column_order=first + order,
+                                disabled=["column", "original", "observed", "construct", "why"], column_config=config)
+        return edited.fillna("").to_dict("records")
+
+    flags = st.session_state.get(K + "look")
+    if flags is None:
+        flags = {r["original"]: PD.needs_look(r) for r in rows if PD.needs_look(r)}
+    look = [{**r, "why": flags[r["original"]]} for r in rows if r["original"] in flags]
+    rest = [r for r in rows if r["original"] not in flags]
+    edited = []
+    if look:
+        st.markdown(f"**{len(look)} column(s) need a look.** *Why look* says what HuMeta wasn't sure about. Fix what's "
+                    "wrong; rows stay here after you fix them.")
+        edited += table(look, "look", ["include", "why"])
+    else:
+        st.success("HuMeta is confident about every column. Look them over below all the same.")
+    if rest:
+        with st.expander(f"The other {len(rest)} column(s): HuMeta is confident about these", expanded=not look):
+            edited += table(rest, "rest", [])
+    by_original = {r["original"]: {k: v for k, v in r.items() if k != "why"} for r in edited}
+    return [by_original.get(r["original"], r) for r in rows]
 
 
 def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
@@ -1078,7 +1202,7 @@ def _timepoints(suggested: list[dict]) -> None:
         st.caption("Time points in your column names: " + "; ".join(
             f"**{tp}** ({len(cols)} column(s))" for tp, cols in found.items())
             + ". The same question at each time point is one group, and its HuMeta names end in the time point.")
-    with st.expander("Repeated measures: is this whole file one time point or wave?", expanded=False):
+    with st.expander("Optional, for repeated measures: is this whole file one time point or wave?", expanded=False):
         st.caption("For one file per time point: pick its time point here, and reuse your saved answers (.json) for "
                    "the next file.")
         options = [""] + list(naming.TIMEPOINT_SUFFIXES)

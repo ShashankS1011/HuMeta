@@ -28,7 +28,8 @@ analyses without an account.
   shows datasets from the public descriptions of those deposits.
 * **We count use anonymously, and nothing more.** To report how HuMeta is
   used, the portal counts which modules are opened and which actions are taken
-  (for example, "a Module 7 metadata download" or "a Library suggestion sent"),
+  (for example, "a Module 7 metadata download", "Step 3 of Module 7 reached",
+  or "a Library suggestion sent"),
   with [GoatCounter](https://www.goatcounter.com). Each count carries only the
   name of the module or action and a random number made fresh for your browser
   session, so one visit is counted once. It never carries your data, file
