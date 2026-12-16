@@ -307,3 +307,12 @@ def test_step_3_fills_in_from_the_paper():
     assert at.text_input(key="m7_title").value == "Data for: Love for ice cream in college students"
     assert at.text_area(key="m7_authors").value == "Typed, Already"
     assert at.text_input(key="m7_pdoi").value == "10.9999/icecream.2026.1"
+
+
+def test_step_5_lists_what_to_fix_in_plain_words():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
+    at.run()  # no title, no authors
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any(w.value.startswith("**Almost there.") and "No dataset title" in w.value for w in at.warning)
+    assert any(e.label.startswith("📖 Words HuMeta uses") for e in at.expander)
