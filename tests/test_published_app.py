@@ -287,9 +287,23 @@ def test_paper_doi_fills_in_the_study_details():
     at.text_input(key="m7_paper_doi_in").input("10.9999/icecream.2026.1").run()
     at.button(key="m7_paper_go").click().run()
     assert not at.exception, [str(e.value) for e in at.exception]
-    ss = at.session_state
-    assert ss["m7_title"] == "Data for: Love for ice cream in college students"
-    assert ss["m7_authors"] == "Example, Rosa; 0000-0000-0000-0001\nSample, Sam"
-    assert ss["m7_pdoi"] == "10.9999/icecream.2026.1"
-    assert ss["m7_sources"].splitlines()[0].startswith("10.9999/lics.2019")
+    fill = at.session_state["m7_prefill"]  # Step 3 puts these in its boxes when it appears
+    assert fill["title"] == "Data for: Love for ice cream in college students (doi:10.9999/icecream.2026.1)"
+    assert fill["authors"] == "Example, Rosa; 0000-0000-0000-0001\nSample, Sam"
+    assert fill["pdoi"] == "10.9999/icecream.2026.1"
+    assert fill["sources"].splitlines()[0].startswith("10.9999/lics.2019")
     assert any("Love for ice cream in college students" in s.value for s in at.success)
+
+
+def test_step_3_fills_in_from_the_paper():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
+    at.session_state["m7_prefill"] = {"title": "Data for: Love for ice cream in college students",
+                                      "authors": "Example, Rosa; 0000-0000-0000-0001\nSample, Sam",
+                                      "pdoi": "10.9999/icecream.2026.1"}
+    at.session_state["m7_authors"] = "Typed, Already"  # a box the researcher filled stays as it is
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert at.text_input(key="m7_title").value == "Data for: Love for ice cream in college students"
+    assert at.text_area(key="m7_authors").value == "Typed, Already"
+    assert at.text_input(key="m7_pdoi").value == "10.9999/icecream.2026.1"

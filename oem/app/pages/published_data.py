@@ -259,6 +259,7 @@ def _what_you_need() -> None:
 def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
     p = _profile()
     ss = st.session_state
+    _apply_prefill()
     if not ss.get(K + "pdoi") and facts.get("doi"):
         ss[K + "pdoi"] = facts["doi"]
     if not ss.get(K + "sources") and facts.get("dois") and not meta:
@@ -269,7 +270,9 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
         format_func=lambda t: "Choose..." if t is None else p.label(vocab, t))
     if meta:
         st.caption(f"Filled in from the paper's DOI ({meta['doi']}): check and change anything.")
-    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: the study's title")
+    elif ss.get(K + "lookup_error"):
+        st.warning(ss[K + "lookup_error"])
+    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: the paper's title (doi:10.xxxx/xxxxx)")
     authors = st.text_area("Authors *, one per line: Family, Given; ORCID iD (optional)", key=K + "authors",
                            placeholder="Family, Given; 0000-0000-0000-0000\nFamily, Given", height=90)
     c1, c2, c3 = st.columns(3)
@@ -279,7 +282,10 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
     sample = c3.number_input("Number of participants", 0, value=facts.get("sample_size") or n_rows, step=1, key=K + "n")
     c1, c2 = st.columns(2)
     dataset_doi = c1.text_input("Dataset DOI (if it has one)", key=K + "ddoi", placeholder="10.xxxx/xxxxx")
-    paper_doi = c2.text_input("Paper DOI (if published)", key=K + "pdoi", placeholder="10.xxxx/xxxxx")
+    paper_doi = c2.text_input("Paper DOI (if published)", key=K + "pdoi", placeholder="10.xxxx/xxxxx",
+                              on_change=_on_study_doi,
+                              help="Type or paste it, then press Enter: HuMeta fills in the title, authors, and ORCID iDs "
+                                   "that are still empty.")
     typed = st.text_area("DOIs of instruments, scales, or other works the data draw on, one per line"
                          + (": HuMeta added the works the paper cites in its methods. Delete any the data don't draw "
                             "on, and add others." if meta or facts.get("dois") else "."),
@@ -1061,22 +1067,15 @@ def _paper_step() -> str:
                 "methods cite, and fills them in for you (Step 3). If the paper is open access, HuMeta also reads its "
                 "text for item wording and study details, so there's nothing to upload.")
     c1, c2 = st.columns([3, 1])
-    typed = c1.text_input("The paper's DOI", key=K + "paper_doi_in", placeholder="10.xxxx/xxxxx")
+    typed = c1.text_input("The paper's DOI", key=K + "paper_doi_in", placeholder="10.xxxx/xxxxx",
+                          on_change=_on_paper_doi)
     c2.markdown("<div style='height: 1.8rem'></div>", unsafe_allow_html=True)
     if c2.button("Read the paper", key=K + "paper_go", disabled=not (typed or "").strip(), use_container_width=True):
         with st.spinner("Reading the paper's record..."):
-            try:
-                meta = DL.crossref(typed, _email())
-            except ValueError as error:
-                st.error(str(error))
-                meta = None
-            if meta:
-                pdf, where = DL.open_access_pdf(meta, _email())
-                text = PD.paper_text(pdf) if pdf else ""
-                ss[K + "paper_meta"], ss[K + "paper_doi_text"] = meta, text
-                ss[K + "paper_text_from"] = where if (text or not pdf) else "the PDF had no text"
-                _prefill_from_paper(meta, text)
-                st.rerun()
+            ss[K + "lookup_error"] = _lookup(typed)
+        st.rerun()
+    if ss.get(K + "lookup_error"):
+        st.error(ss[K + "lookup_error"])
     meta = ss.get(K + "paper_meta")
     text = ss.get(K + "paper_doi_text", "") if meta else ""
     if meta:
@@ -1097,23 +1096,91 @@ def _paper_step() -> str:
             text = PD.paper_text(upload.getvalue())
             if not text.strip():
                 st.warning("HuMeta couldn't read text from that PDF (it may be scanned).")
+            found = PD.paper_facts(text).get("doi")
+            if found and not meta and ss.get(K + "looked_up") != found:  # the PDF names its DOI: read the record too
+                with st.spinner("Reading the paper's record..."):
+                    ss[K + "lookup_error"] = _lookup(found, text, force=False)
+                st.rerun()
+            if not found and not meta:  # unpublished: the PDF's own title and authors, if it has them
+                info = _pdf_metadata(upload.getvalue())
+                _set_prefill({k: v for k, v in {"title": f"Data for: {info['title']}" if info.get("title") else "",
+                                                "authors": info.get("author", "")}.items() if v}, False)
     return text
 
 
-def _prefill_from_paper(meta: dict, text: str) -> None:
-    """Put what the paper's record says into Step 3's boxes as editable text."""
-    ss = st.session_state
-    ss[K + "title"] = f"Data for: {meta['title']}"
-    ss[K + "authors"] = "\n".join(a["name"] + (f"; {a['orcid']}" if a["orcid"] else "") for a in meta["authors"])
-    ss[K + "pdoi"] = meta["doi"]
+def _prefill_from_paper(meta: dict, text: str, force: bool = True) -> None:
+    """What the paper's record says, for Step 3's boxes (editable there). Kept apart from the boxes themselves, because
+    Streamlit forgets a box's value while its step isn't shown; Step 3 puts these in when it appears. ``force`` replaces
+    what's there (the researcher asked to read the paper); otherwise only empty boxes are filled."""
     refs = DL.source_references(meta, text)
-    ss[K + "sources"] = "\n".join(f"{r['doi']}   ({DL.ref_label(r)[:110]})" for r in refs)
-    ss[K + "desc"] = (f"Data from the study reported in “{meta['title']}” ({DL.citation(meta)}"
-                      + (f", {meta['journal']}" if meta["journal"] else "") + ").")
-    if meta["subjects"] and not ss.get(K + "kw"):
-        ss[K + "kw"] = ", ".join(meta["subjects"][:6])
-    if meta.get("year") and not ss.get(K + "year"):
-        ss[K + "year"] = int(meta["year"])
+    fill = {"title": f"Data for: {meta['title']} (doi:{meta['doi']})",
+            "authors": "\n".join(a["name"] + (f"; {a['orcid']}" if a["orcid"] else "") for a in meta["authors"]),
+            "pdoi": meta["doi"],
+            "sources": "\n".join(f"{r['doi']}   ({DL.ref_label(r)[:110]})" for r in refs),
+            "desc": (f"Data from the study reported in “{meta['title']}” ({DL.citation(meta)}"
+                     + (f", {meta['journal']}" if meta["journal"] else "") + ")."),
+            "kw": ", ".join(meta["subjects"][:6]) if meta["subjects"] else "",
+            "year": int(meta["year"]) if meta.get("year") else None}
+    _set_prefill({k: v for k, v in fill.items() if v}, force)
+
+
+def _set_prefill(fill: dict, force: bool) -> None:
+    ss = st.session_state
+    ss[K + "prefill"] = {**(ss.get(K + "prefill") or {}), **fill}
+    ss[K + "prefill_force"] = ss.get(K + "prefill_force", False) or force
+
+
+def _apply_prefill() -> None:
+    """Fill Step 3's boxes from the paper: every box after Read the paper, otherwise only the empty ones."""
+    ss = st.session_state
+    fill, force = ss.get(K + "prefill") or {}, ss.pop(K + "prefill_force", False)
+    for key, value in fill.items():
+        if force or ss.get(K + key) in (None, ""):
+            ss[K + key] = value
+
+
+def _lookup(doi: str, text: str = "", force: bool = True) -> str:
+    """Read a DOI's record (and, with no text yet, its open-access copy) and fill in Step 3. '' or an error."""
+    ss = st.session_state
+    ss[K + "looked_up"] = DL.clean_doi(doi)  # once per DOI, even if it fails
+    try:
+        meta = DL.crossref(doi, _email())
+    except ValueError as error:
+        return str(error)
+    pdf, where = (b"", "") if text else DL.open_access_pdf(meta, _email())
+    found = PD.paper_text(pdf) if pdf else ""
+    ss[K + "paper_meta"], ss[K + "paper_doi_text"] = meta, found
+    ss[K + "paper_text_from"] = where if (found or not pdf) else "the PDF had no text"
+    ss[K + "looked_up"] = meta["doi"]
+    _prefill_from_paper(meta, text or found, force)
+    return ""
+
+
+def _on_paper_doi() -> None:  # 1a: pressing Enter in the DOI box reads the paper, like the button
+    ss = st.session_state
+    typed = DL.clean_doi(ss.get(K + "paper_doi_in", ""))
+    if typed and typed != ss.get(K + "looked_up"):
+        ss[K + "lookup_error"] = _lookup(typed)
+
+
+def _on_study_doi() -> None:  # Step 3: a paper DOI typed there fills in the boxes that are still empty
+    ss = st.session_state
+    typed = DL.clean_doi(ss.get(K + "pdoi", ""))
+    if typed and typed != ss.get(K + "looked_up"):
+        ss[K + "lookup_error"] = _lookup(typed, force=False)
+
+
+def _pdf_metadata(data: bytes) -> dict:
+    """A PDF's own title and authors, when it has them (not 'Microsoft Word - draft3.docx')."""
+    try:
+        from pypdf import PdfReader
+        info = PdfReader(io.BytesIO(data)).metadata or {}
+    except Exception:  # noqa: BLE001
+        return {}
+    title, author = str(info.get("/Title") or "").strip(), str(info.get("/Author") or "").strip()
+    if re.search(r"(microsoft|\.docx?|\.pdf|untitled)", title, re.I) or len(title) < 12:
+        title = ""
+    return {"title": title, "author": author}
 
 
 def _measure_sources(route: str, filename: str, data: bytes, sheet: str, grids: dict, dictionary: dict | None,
