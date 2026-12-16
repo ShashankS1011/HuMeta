@@ -62,7 +62,7 @@ def test_prevalence_for_codes(lib, plan):
     scales, _, _ = A.match_columns(lib, plan, ["code_mentions_friends_pre"])
     scale = next(s for s in scales if s.columns)
     table = A.prevalence(pd.DataFrame({"code_mentions_friends_pre": [1, 0, 1, 1]}), scale)
-    assert table.loc[0, "Present"] == 3 and table.loc[0, "Percent present"] == 75
+    assert table.loc[0, "Chosen or present"] == 3 and table.loc[0, "Percent"] == 75
 
 
 def test_reliability_matches_the_alpha_formula(lib, plan):

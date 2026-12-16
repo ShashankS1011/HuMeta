@@ -29,7 +29,7 @@ STEPS = [
     Step("Study design", "Design", "How the study works: its design, research questions, and how data are collected. "
          "Your theory comes later, in Module 2."),
     Step("People and place", "People", "Who takes part, or what you study if no people take part, and where."),
-    Step("About your field", "Field details", "A few questions for your field, so studies like yours can find "
+    Step("About your field", "Details", "A few questions for your field, so studies like yours can find "
          "each other."),
     Step("Ethics, consent, and access", "Ethics", "What was approved, what people agreed to, and who may see the "
          "data. Plan this before you collect data."),

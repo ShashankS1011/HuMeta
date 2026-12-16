@@ -35,3 +35,12 @@ def test_tick_boxes_are_counted_not_averaged():
     scales, _, _ = A.match_columns(lib, plan, list(A.example_data(lib, plan).columns))
     assert {s.construct: s.data_type for s in scales} == {"Love for ice cream": "ordinal",
                                                          "Favorite ice cream flavors": "binary"}
+
+
+def test_the_example_constructs_keep_their_keys():
+    """Module 2 makes each own construct's key from its name; the example's must match, or its relationship is lost."""
+    plan = json.loads((EXAMPLES / "ice-cream-project.json").read_text())["module2_plan"]
+    keys = {c["id"] for c in plan["constructs"]}
+    assert keys == {P.construct_key(None, c["label"]) for c in plan["constructs"]}
+    assert all(r["from"] in keys and r["to"] in keys for r in plan["relationships"]) and plan["relationships"]
+    assert all(m["construct"] in keys for m in plan["measures"])

@@ -112,13 +112,13 @@ STEPS = [
     Step("Theory or framework (optional)", "Theory",
          "A theory, if one guides your study, fills in what you study and how the parts relate. No theory? Skip this "
          "step."),
-    Step("What you study", "What you study",
+    Step("What you study", "Ideas",
          "The ideas your study measures or describes, such as interest, belonging, or love for ice cream. Researchers "
          "call them constructs. Each gets a one-sentence definition, so others know what you meant."),
     Step("How you'll measure it (optional)", "Measures",
          "For each idea, the survey, test, questions, or codes that measure it (researchers say instrument). Skip "
          "anything you haven't decided yet."),
-    Step("Other things you'll record", "Other variables",
+    Step("Other things you'll record", "Other",
          "Things most studies record, such as age or gender, with names and answer options that match other studies, "
          "so data sets can be combined."),
     Step("How they relate (optional)", "Relationships",
