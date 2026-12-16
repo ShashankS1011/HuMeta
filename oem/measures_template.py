@@ -543,9 +543,13 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
         c = by_header.get(r["original"])
         if r["original"] in score_of:  # the measure's score column
             name, m = score_of[r["original"]]
+            own = ((c or {}).get("calculation") or "").strip().rstrip(".")
+            if own.lower().startswith("the measure score"):  # the template's prefilled placeholder
+                own = ""
+            how = "" if m["score"].lower().startswith("other") and m.get("score_details") else m["score"]
+            parts = [own] if own else [how, (m.get("score_details") or "").strip().rstrip(".")]
             r.update(include=True, construct=m["construct"] or name, scale="", kind="numeric", measure_kind="Score",
-                     notes=f"Measure score of {name}: {m['score']}" + (f". {m['score_details'].rstrip('.')}." if
-                                                                        m.get("score_details") else "."))
+                     notes=f"Measure score of {name}: " + ". ".join(x for x in parts if x) + ".")
             out.append(r)
             continue
         if c:
