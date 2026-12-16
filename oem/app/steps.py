@@ -141,5 +141,6 @@ def glossary_sidebar() -> None:
 
 
 def glossary_hint() -> None:
-    st.caption("New to metadata? **📖 Words HuMeta uses**, in the sidebar, explains every term in plain language. "
-               "Hover over a ❔ beside a box for a short note.")
+    # Normal-size text and the same question-mark icon Streamlit puts beside boxes (an emoji ❔ was too faint to read)
+    st.markdown("**New to metadata?** *📖 Words HuMeta uses*, in the sidebar, explains every term in plain language. "
+                "For a short note on any box, hover over the :material/help: icon beside it.")
