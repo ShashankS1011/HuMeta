@@ -316,3 +316,62 @@ def test_step_5_lists_what_to_fix_in_plain_words():
     assert not at.exception, [str(e.value) for e in at.exception]
     assert any(w.value.startswith("**Almost there.") and "No dataset title" in w.value for w in at.warning)
     assert any(e.label.startswith("📖 Words HuMeta uses") for e in at.expander)
+
+
+def _plain_page(root):
+    import sys
+
+    sys.path.insert(0, root)
+    from oem.app.pages import published_data
+    published_data.render(signed_in=False, publish_disabled=True, publish_hint=None)
+
+
+def test_try_the_made_up_example():
+    at = AppTest.from_function(_plain_page, args=(ROOT,), default_timeout=60)
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    at.radio(key="m7_start").set_value("template").run()
+    assert at.session_state["m7_route"] == "Upload a filled-in measures template (.xlsx)"
+    at.button(key="m7_example_on").click().run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("Read **16 columns**" in s.value for s in at.success), [s.value for s in at.success]
+    assert any("found 3 group(s)" in m.value for m in at.markdown)
+    at.button(key="m7_example_off").click().run()
+    assert "m7_example" not in at.session_state
+    assert not any("Read **16 columns**" in s.value for s in at.success)
+
+
+def _hidden(at) -> set[str]:
+    """The sections the page's style hides (one step shows at a time)."""
+    import re
+    return {k for h in at.get("html") for k in re.findall(r"\.st-key-(m7_\w+)", h.proto.body)}
+
+
+def test_one_step_at_a_time():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
+    at.session_state["m7_title"] = "Example data"
+    at.session_state["m7_authors"] = "Libarkin, Julie C."
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert at.session_state["m7_step"] == 1
+    assert _hidden(at) == {"m7_step_2", "m7_step_3", "m7_step_4", "m7_step_5", "m7_step_6"}
+    assert not at.button(key="m7_go_6").disabled  # every step can be reached
+    at.button(key="m7_next_1").click().run()
+    assert at.session_state["m7_step"] == 2
+    at.button(key="m7_go_4").click().run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert at.session_state["m7_step"] == 4
+    assert _hidden(at) == {"m7_intro", "m7_step_1", "m7_step_2", "m7_step_3", "m7_step_5", "m7_step_6"}
+
+
+def test_steps_wait_for_the_one_before():
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
+    at.session_state["_no_template"] = True
+    at.session_state["m7_step"] = 5  # can't be on a step that isn't reached
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert at.session_state["m7_step"] == 2
+    assert at.button(key="m7_go_3").disabled
+    assert not [b for b in at.button if b.key == "m7_next_2"]

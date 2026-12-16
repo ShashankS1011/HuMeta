@@ -683,6 +683,11 @@ def scroll_to_top_on_new_module(module: str) -> None:
     if st.session_state.get("_shown_module") == module:
         return
     st.session_state["_shown_module"] = module
+    scroll_to_top()
+
+
+def scroll_to_top() -> None:
+    """Scroll the app's main area to the top now (after a new module, or a step of a module, appears)."""
     st.session_state["_scroll_nonce"] = st.session_state.get("_scroll_nonce", 0) + 1
     try:
         import streamlit.components.v1 as components
