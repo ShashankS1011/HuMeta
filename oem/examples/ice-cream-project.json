@@ -2,13 +2,13 @@
  "format": "humeta-project",
  "schema_version": 1,
  "study": {
-  "id": "1ef178ef-cd5c-4095-ab6c-85f7b4b61887",
+  "id": "9c34bb59-e74d-4edb-b00c-7e07e59fa14e",
   "study_title": "Love for Ice Cream among First-Year College Students (made-up example)",
   "principal_investigator": "Example, Rosa, Sample, Sam",
   "institution": "Example University",
   "funding_source": "",
   "study_description": "{\"description\": \"No description provided.\", \"metadata\": {\"authors\": [{\"name\": \"Example, Rosa\", \"orcid\": \"\"}, {\"name\": \"Sample, Sam\", \"orcid\": \"\"}], \"study_doi_or_persistent_identifier\": \"\", \"institution\": \"Example University\", \"funding_source\": \"\", \"research_questions_and_aims\": \"How much do first-year students love ice cream? Do students who love it more like more flavors?\", \"subject_keywords\": \"ice cream, made-up example\", \"language\": \"\", \"unit_of_analysis\": \"Individual (person)\", \"sampling_procedure\": \"Non-probability: availability / convenience (including volunteers)\", \"time_method\": \"Cross-sectional (single time point)\", \"study_start_date\": \"\", \"study_end_date\": \"\", \"state_origin\": \"\", \"locale_setting\": \"\", \"participant_populations\": [\"Students / learners\"], \"study_settings\": [], \"grade_level\": [\"Bachelor's or equivalent (ISCED 6)\"], \"undergraduate_level\": [\"Introductory / first-year\"], \"program_type\": [\"Research university\"], \"content_domain\": \"How much students love ice cream, and which flavors they like.\", \"ethics_review_status\": \"Exempt determination\", \"consent_or_authorization\": \"Informed consent\", \"data_sensitivity_and_identifiers\": [], \"planned_data_access\": \"Open (public)\", \"governance_notes\": \"\"}}",
-  "created_at": "2026-12-16T12:58:54Z"
+  "created_at": "2026-12-16T17:30:30Z"
  },
  "module2_plan": {
   "schema_version": 3,
@@ -18,14 +18,14 @@
   "framework_description": "Students who love ice cream more are expected to like more flavors.",
   "constructs": [
    {
-    "id": "own:love_for_ice_cream",
+    "id": "own.love_for_ice_cream",
     "label": "Love for ice cream",
     "framework_id": null,
     "shared_construct_id": null,
     "definition": "How much a person enjoys and seeks out ice cream."
    },
    {
-    "id": "own:favorite_flavors",
+    "id": "own.favorite_ice_cream_flavors",
     "label": "Favorite ice cream flavors",
     "framework_id": null,
     "shared_construct_id": null,
@@ -34,7 +34,7 @@
   ],
   "measures": [
    {
-    "construct": "own:love_for_ice_cream",
+    "construct": "own.love_for_ice_cream",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -46,7 +46,7 @@
     "target": ""
    },
    {
-    "construct": "own:love_for_ice_cream",
+    "construct": "own.love_for_ice_cream",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -58,7 +58,7 @@
     "target": ""
    },
    {
-    "construct": "own:love_for_ice_cream",
+    "construct": "own.love_for_ice_cream",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -70,7 +70,7 @@
     "target": ""
    },
    {
-    "construct": "own:love_for_ice_cream",
+    "construct": "own.love_for_ice_cream",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -82,7 +82,7 @@
     "target": ""
    },
    {
-    "construct": "own:love_for_ice_cream",
+    "construct": "own.love_for_ice_cream",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -94,7 +94,7 @@
     "target": ""
    },
    {
-    "construct": "own:favorite_flavors",
+    "construct": "own.favorite_ice_cream_flavors",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -106,7 +106,7 @@
     "target": ""
    },
    {
-    "construct": "own:favorite_flavors",
+    "construct": "own.favorite_ice_cream_flavors",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -118,7 +118,7 @@
     "target": ""
    },
    {
-    "construct": "own:favorite_flavors",
+    "construct": "own.favorite_ice_cream_flavors",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -130,7 +130,7 @@
     "target": ""
    },
    {
-    "construct": "own:favorite_flavors",
+    "construct": "own.favorite_ice_cream_flavors",
     "kind": "question",
     "instrument_id": null,
     "version_id": null,
@@ -144,8 +144,8 @@
   ],
   "relationships": [
    {
-    "from": "own:love_for_ice_cream",
-    "to": "own:favorite_flavors",
+    "from": "own.love_for_ice_cream",
+    "to": "own.favorite_ice_cream_flavors",
     "relationship": "predicts",
     "hypothesis": "Loving ice cream more goes with liking more flavors."
    }

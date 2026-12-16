@@ -30,7 +30,7 @@ STEPS = [
          "Your deposit is linked to the HuMeta Library through the surveys, ideas, and theories your profile names."),
     Step("Choose a license", "License", "What others may do with your data. Choose the same license in the deposit "
          "form."),
-    Step("Download your HuMeta profile", "Profile file",
+    Step("Download your HuMeta profile", "File",
          "A file that describes your study in detail, attached to the deposit, so the Library links it precisely."),
     Step("Deposit your data", "Deposit",
          "Upload your files to the STEMEd+ Commons Library, which gives the data set a DOI and handles access."),

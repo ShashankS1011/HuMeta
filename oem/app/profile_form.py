@@ -123,15 +123,6 @@ def record_form(record: dict, flow) -> dict | None:
                         format_func=lambda t: "Not answered" if t is None else p.label(vocab_id, t),
                         key=key(name), help=tip(element_id, help))
 
-    with st.expander("How the questions match other metadata standards", expanded=False):
-        st.markdown(
-            "Hover over the **?** next to any field to see its definition and the standards it matches "
-            "(exact, close, or related match), so records stay compatible with tools that already use them. "
-            "Fields with no match are defined by the HuMeta profile. Some matches are marked as seeking "
-            f"expert input; if you know the standard, please comment on [GitHub]({ISSUES_URL})."
-        )
-        st.markdown("\n".join(f"- **{std['short']}**: [{std['name']}]({std['url']})"
-                                 for std in p.definition["standards"].values()))
     with flow.step(1):
         # ------------------------------------------------------------ 1 · Your field (it reshapes the later steps)
         st.markdown("**What field is your study in?** *")
@@ -146,6 +137,15 @@ def record_form(record: dict, flow) -> dict | None:
             st.rerun()
         st.caption("The field questions are starting points, to be developed with researchers in each field. "
                    f"[Suggest changes on GitHub]({ISSUES_URL}).")
+        with st.expander("How the questions match other metadata standards", expanded=False):
+            st.markdown(
+                "Hover over the **?** next to any field to see its definition and the standards it matches "
+                "(exact, close, or related match), so records stay compatible with tools that already use them. "
+                "Fields with no match are defined by the HuMeta profile. Some matches are marked as seeking "
+                f"expert input; if you know the standard, please comment on [GitHub]({ISSUES_URL})."
+            )
+            st.markdown("\n".join(f"- **{std['short']}**: [{std['name']}]({std['url']})"
+                                     for std in p.definition["standards"].values()))
         if not chosen:
             return None  # the later steps wait for a field
 

@@ -140,8 +140,10 @@ def descriptives(data: pd.DataFrame) -> pd.DataFrame:
 def prevalence(df: pd.DataFrame, scale: Scale) -> pd.DataFrame:
     """For codes (0/1): how often each code is present."""
     data = items(df, scale)
-    return pd.DataFrame([{"Code": col, "Units coded": int(data[col].notna().sum()), "Present": int((data[col] == 1).sum()),
-                          "Percent present": 100 * data[col].eq(1).sum() / max(int(data[col].notna().sum()), 1)}
+    # Tick boxes or codes: the column, how many answered (or were coded), how many ticked (or present), and the percent
+    return pd.DataFrame([{"Column": col, "Answered or coded": int(data[col].notna().sum()),
+                          "Chosen or present": int((data[col] == 1).sum()),
+                          "Percent": 100 * data[col].eq(1).sum() / max(int(data[col].notna().sum()), 1)}
                          for col in data.columns])
 
 
