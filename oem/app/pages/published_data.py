@@ -768,6 +768,16 @@ def _template_upload(suggested: list[dict], observed: dict) -> dict | None:
     if not filled:
         return None
     template, problems = MT.read_template(filled.getvalue())
+    if not problems:
+        matched = MT.match_columns(suggested, template, library())
+        missing = [r["original"] for r in suggested if r["original"] not in matched]
+        if missing:
+            st.warning(f"The template describes {len(matched)} of your {len(suggested)} columns. Not in the template: "
+                       + ", ".join(f"`{h}`" for h in missing[:12]) + (" …" if len(missing) > 12 else "")
+                       + ". Add rows for them on its Items sheet (or check that the headers match), then upload it "
+                       "again; until then HuMeta proposes their groups itself.")
+        else:
+            st.success(f"The template describes all {len(matched)} columns of your data.")
     if problems:
         st.error("Please fix these in the template and upload it again:\n\n" + "\n".join(f"* {x}" for x in problems[:25])
                  + (f"\n* ... and {len(problems) - 25} more" if len(problems) > 25 else ""))

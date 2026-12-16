@@ -455,11 +455,14 @@ def suggest(df: pd.DataFrame, text: str = "", lib: Library | None = None) -> lis
         h = col.header
         clean = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", "", h)).strip() or h
         name, standard, construct, scale, item_text, sensitivity, notes = "", "", "", "", "", "none", ""
-        if col.kind == "identifier":
+        named = h.strip().lower()  # a column already named by HuMeta (the copy with HuMeta names, uploaded again)
+        if named == "participant_id" or col.kind == "identifier":
             name, standard, construct = "participant_id", "participant_id", "Standard variable"
             notes = "Study code. Never share student numbers, emails, or names."
-        elif AGE_HEADER.match(h):
+        elif named == "age_years" or AGE_HEADER.match(h):
             name, standard, construct, sensitivity = "age_years", "age_years", "Standard variable", "quasi_identifier"
+        elif re.fullmatch(r"race_eth_(aian|asian|black|hisp|mena|nhpi|white)", named):
+            name, standard, construct, sensitivity = named, named, "Standard variable", "quasi_identifier"
         elif col.kind == "binary" and any(re.search(p, h, re.I) for p, _ in RACE_OPTIONS):
             standard = next(v for p, v in RACE_OPTIONS if re.search(p, h, re.I))
             name, construct, sensitivity = standard, "Standard variable", "quasi_identifier"

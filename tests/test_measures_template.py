@@ -255,3 +255,39 @@ def test_participant_id_and_theme_values(lib):
     d = {x["original_header"]: x for x in csv.DictReader(io.StringIO(files["data-dictionary.csv"].decode()))}
     assert d["ResponseID"]["humeta_variable"] == "participant_id"
     assert d["Theme_Social"]["values"] == "0 = Absent; 1 = Present" and "Theme: Present if Family" in d["Theme_Social"]["notes"]
+
+
+def _table(header, rows):
+    buf = io.StringIO()
+    csv.writer(buf).writerows([header] + rows)
+    return next(iter(P.read_table("d.csv", buf.getvalue().encode()).values()))
+
+
+def test_template_fits_the_copy_with_humeta_names(lib):
+    """A template made for the original file also describes the copy with HuMeta names (as in the package)."""
+    original = ["ID", "Age", "Male", "Female", "Other", "American Indian/Native American", "Asian/ Asian American",
+                "Black/ African American", "Other", "Agriculture", "Education", "Other", "LICS_1.Look", "LICS_2.Fav",
+                "LICS_Total"]
+    rows = [["1", "19", "1", "", "", "1", "", "", "", "1", "", "", "4", "5", "4.5"],
+            ["2", "21", "", "1", "", "", "1", "", "", "", "1", "", "3", "4", "3.5"],
+            ["3", "20", "1", "", "nb", "", "", "1", "Cherokee", "", "1", "Art", "5", "5", "5"]]
+    first = P.suggest(_table(original, rows), "", lib)
+    template = {"constructs": {"Love for ice cream": "How much a person loves ice cream."},
+                "measures": {"LICS": {"construct": "Love for ice cream", "reference": "THIS STUDY", "kind": "survey",
+                                      "method": "survey", "score": "Mean of items", "score_details": "",
+                                      "score_column": "LICS_Total"}},
+                "columns": [{"column": c["column"], "header": c["original"], "kind": k, "measure": m, "number": "",
+                             "wording": "", "options": "", "calculation": "", "timepoint": ""}
+                            for c, (k, m) in zip(first, [("Participant ID", "")] + [("Demographic", "")] * 11
+                                                 + [("Item", "LICS"), ("Item", "LICS"), ("Score", "LICS")])]}
+    renamed = list(csv.reader(io.StringIO(P.renamed_data(_table(original, rows), first).decode())))
+    copy = P.suggest(_table(renamed[0], renamed[1:]), "", lib)
+    matched = MT.match_columns(copy, template, lib)
+    assert len(matched) == len(copy) == len(original), [r["original"] for r in copy if r["original"] not in matched]
+    applied, _ = MT.apply_template(copy, template, lib)
+    by = {r["original"]: r for r in applied}
+    assert by["lics_1_look"]["construct"] == by["lics_2_fav"]["construct"] == "Love for ice cream"
+    assert by["lics_total"]["construct"] == "Love for ice cream" and "Mean of items" in by["lics_total"]["notes"]
+    assert by["race_eth_aian"]["standard"] == "race_eth_aian" and by["age_years"]["standard"] == "age_years"
+    others = {h: by[h]["construct"] for h in by if h.startswith("other_")}
+    assert set(others.values()) <= MT.DEMOGRAPHIC_GROUPS and "Other measures" not in others.values(), others
