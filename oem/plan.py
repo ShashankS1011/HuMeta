@@ -602,7 +602,8 @@ def measure_groups(lib: Library, plan: dict) -> list[dict]:
             scale = lib.scales.get(m.get("scale_id") or "")
             variables = [codebook.Variable(
                 name=name, label=(m.get("label") or "").strip() or f"{construct['label']} item {counters[construct['id']]}",
-                data_type=("ordinal" if scale.level == "ordinal" else "categorical") if scale else "numeric",
+                # a tick box (selected or not) is counted, not averaged: Module 5 shows how often each is chosen
+                data_type={"ordinal": "ordinal", "binary": "binary"}.get(scale.level, "categorical") if scale else "numeric",
                 values=list(scale.points) if scale else [], missing=list(scale.missing) if scale else [],
                 scale_id=scale.id if scale else None, question=(m.get("text") or "").strip() or None,
                 construct_ids=shared, notes=notes,

@@ -148,7 +148,8 @@ def _steps(flow, lib, publish_disabled: bool, publish_hint: str | None) -> None:
                 st.markdown(f"#### {s.label}")
                 data = A.items(df, s)
                 if s.data_type == "binary":
-                    st.caption("Codes in a coding scheme: how often each code is present.")
+                    st.caption("Tick boxes or codes: how often each one is chosen or present. They're counted, not "
+                               "averaged, so there's no scale score or reliability.")
                     st.dataframe(A.prevalence(df, s).round(1), use_container_width=True, hide_index=True)
                     continue
                 scores[s.label] = A.score(df, s, method)
