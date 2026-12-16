@@ -79,8 +79,9 @@ def _blank(value: str | None) -> str | None:
     return value or None
 
 
-def record_form(record: dict) -> dict | None:
-    """Render the profile form (everything except constructs). Returns the new record on submit."""
+def record_form(record: dict, flow) -> dict | None:
+    """Module 1's Steps 1-6 (everything except constructs), one step at a time (``flow``, a StepFlow). Returns the
+    record as the boxes now stand, or None while no research field is chosen (Step 1 isn't done)."""
     p = profile.load()
     # Older profiles may list a research field without its section; add the section (saved with the form).
     if any(m and profile.START_CHOICES[c][1] == m and not profile.uses(record, m)
@@ -122,7 +123,7 @@ def record_form(record: dict) -> dict | None:
                         format_func=lambda t: "Not answered" if t is None else p.label(vocab_id, t),
                         key=key(name), help=tip(element_id, help))
 
-    with st.expander("How fields align with metadata standards", expanded=False):
+    with st.expander("How the questions match other metadata standards", expanded=False):
         st.markdown(
             "Hover over the **?** next to any field to see its definition and the standards it matches "
             "(exact, close, or related match), so records stay compatible with tools that already use them. "
@@ -131,35 +132,41 @@ def record_form(record: dict) -> dict | None:
         )
         st.markdown("\n".join(f"- **{std['short']}**: [{std['name']}]({std['url']})"
                                  for std in p.definition["standards"].values()))
-    # ------------------------------------------------------------ 1 · Your field (outside the form: it reshapes it)
-    st.subheader("1 · Your field")
-    st.markdown("**Start here: what field is your study in?** *")
-    st.caption("Choose all that apply. Education, social sciences, and arts and humanities each add a short section "
-               "for that field to the form below; every study gets the shared core. Removing a field clears its section.")
-    active = profile.start_choices(record)
-    chosen = list(st.pills("Field", list(FIELD_START), selection_mode="multi", default=active,
-                           format_func=FIELD_START.get, key=key("start_fields"), label_visibility="collapsed",
-                           help=tip("study.fields")) or [])
-    if set(chosen) != set(active):
-        store_record(profile.apply_start_choices(record, chosen, p), reset_widgets=True)
-        st.rerun()
-    if not chosen:
-        st.warning("Choose at least one field to continue.")
-    st.caption("Field sections are starting points, to be developed with researchers in each field. "
-               f"[Suggest changes on GitHub]({ISSUES_URL}).")
-    with st.form(key=f"profile_form_{v}"):
-        st.caption("Questions marked * are required. Everything under **More details** is optional: fill it in now or later.")
+    with flow.step(1):
+        # ------------------------------------------------------------ 1 · Your field (it reshapes the later steps)
+        st.markdown("**What field is your study in?** *")
+        st.caption("Choose all that apply. Education, social sciences, and arts and humanities each add a few questions "
+                   "for that field in Step 5; every study answers the rest. Removing a field clears its questions.")
+        active = profile.start_choices(record)
+        chosen = list(st.pills("Field", list(FIELD_START), selection_mode="multi", default=active,
+                               format_func=FIELD_START.get, key=key("start_fields"), label_visibility="collapsed",
+                               help=tip("study.fields")) or [])
+        if set(chosen) != set(active):
+            store_record(profile.apply_start_choices(record, chosen, p), reset_widgets=True)
+            st.rerun()
+        st.caption("The field questions are starting points, to be developed with researchers in each field. "
+                   f"[Suggest changes on GitHub]({ISSUES_URL}).")
+        if not chosen:
+            return None  # the later steps wait for a field
+
+    with flow.step(2):
+        st.caption("Questions marked * are required. Everything under **More details** is optional: fill it in now "
+                   "or later. Your answers are kept as you go.")
 
         def more(label: str = "More details (optional)", expanded: bool = False):
             return st.expander(label, expanded=expanded)
 
         # ------------------------------------------------------------ 2 · The study
-        st.subheader("2 · The study")
         title = st.text_input(lab("Title *", "resource.title"), res.get("title") or "", key=key("title"),
                               help=tip("resource.title"))
         st.markdown("**Study team** *", help=tip("resource.creators"))
+        # The table's starting rows stay fixed while it's on the page: the record is kept as you go, and a table whose
+        # starting rows changed would apply your edits to them a second time (a row added twice).
+        team_base = f"profile_team_base_{v}"
+        if key("creators") not in st.session_state or team_base not in st.session_state:
+            st.session_state[team_base] = res.get("creators") or [{"name": "", "orcid": None, "affiliation": None}]
         creators_df = st.data_editor(
-            pd.DataFrame(res.get("creators") or [{"name": "", "orcid": None, "affiliation": None}],
+            pd.DataFrame(st.session_state[team_base],
                          columns=["name", "orcid", "affiliation"]),
             num_rows="dynamic", use_container_width=True, key=key("creators"),
             column_config={
@@ -202,8 +209,8 @@ def record_form(record: dict) -> dict | None:
                                   next((f.get("award_number") or "" for f in res.get("funding") or []), ""), key=key("award"),
                                   help=tip("resource.funding"))
 
+    with flow.step(3):
         # ------------------------------------------------------------ 3 · Study design
-        st.subheader("3 · Study design")
         st.caption("Your theory or framework is chosen in Module 2.")
         design = s.get("design") or {}
         designs = multi("Study design *", "study_design", s["evidence"].get("study_designs"), "designs",
@@ -232,8 +239,8 @@ def record_form(record: dict) -> dict | None:
             end = c2.text_input(lab("Data collection end (YYYY-MM-DD)", "resource.collection_dates"), dates.get("end") or "",
                                 key=key("end"), help=tip("resource.collection_dates"))
 
+    with flow.step(4):
         # ------------------------------------------------------------ 4 · People and place
-        st.subheader("4 · People and place")
         # Full-width radio buttons: these answers are long and a half-width dropdown cuts them off.
         part_options = p.ids("human_participants")
         current_part = s["population"].get("human_participants")
@@ -289,9 +296,11 @@ def record_form(record: dict) -> dict | None:
                                                src.get("description") or "", key=key("srcdesc"),
                                                help=tip("study.sources.description"))
 
-        number = 5
+    with flow.step(5):
+        if not (with_education or with_social or with_humanities):
+            st.caption("Nothing more to add for your field: go on to Step 6.")
         if with_education:
-            st.subheader(f"{number} · Education")
+            st.subheader("Education")
             levels = multi("Education level *", "education_level", edu.get("education_levels"), "levels",
                            "education.education_levels")
             with more():
@@ -308,10 +317,9 @@ def record_form(record: dict) -> dict | None:
                 with c3:
                     pedagogy = multi("Instructional approach", "pedagogy", edu.get("pedagogy"), "pedagogy",
                                      "education.pedagogy")
-            number += 1
 
         if with_social:
-            st.subheader(f"{number} · Social science")
+            st.subheader("Social science")
             with more("Social science details (optional, DDI)"):
                 st.caption(f"These fields use elements of [DDI]({DDI_URL}), the social sciences' metadata standard (ICPSR, "
                            "CESSDA, UK Data Service, Dataverse). Module 3 exports your profile and variable plan as a "
@@ -337,10 +345,9 @@ def record_form(record: dict) -> dict | None:
                                            placeholder="e.g., the study's page at ICPSR (after deposit), the CESSDA Data "
                                                        "Catalogue, or a Dataverse",
                                            help=tip("social_science.ddi_record"))
-            number += 1
 
         if with_humanities:
-            st.subheader(f"{number} · Arts and humanities")
+            st.subheader("Arts and humanities")
             with more("Arts and humanities details (optional)"):
                 st.caption(f"Research activities come from [TaDiRAH]({TADIRAH_URL}). Sources, their time period, "
                            "holdings, and rights are under Sources above.")
@@ -359,10 +366,9 @@ def record_form(record: dict) -> dict | None:
                 editorial = st.text_input(lab("Editorial or encoding standards", "humanities.editorial_standards"),
                                           hum.get("editorial_standards") or "", key=key("editorial"),
                                           placeholder="e.g., TEI P5, IIIF", help=tip("humanities.editorial_standards"))
-            number += 1
 
+    with flow.step(6):
         # ------------------------------------------------------------ Ethics
-        st.subheader(f"{number} · Ethics, consent, and access")
         c1, c2 = st.columns(2)
         with c1:
             review = single("Human-subjects review *", "human_subjects_review", s["ethics"].get("human_subjects_review"),
@@ -390,7 +396,7 @@ def record_form(record: dict) -> dict | None:
                                 help="Informed by the Association of Internet Researchers' ethical guidelines (IRE 3.0).")
 
         # ------------------------------------------------------------ CARE
-        st.subheader(f"{number + 1} · Indigenous data governance (CARE)")
+        st.subheader("Indigenous data (CARE)")
         care = s["care"]
         indigenous = single("Does this study involve Indigenous data? *", "indigenous_data", care.get("indigenous_data"),
                             "indigenous", "study.care.indigenous_data",
@@ -418,10 +424,7 @@ def record_form(record: dict) -> dict | None:
                 lab("CARE statement", "study.care.statement"), care.get("statement") or "", key=key("care"),
                 help=tip("study.care.statement", "Describe collective benefit to the communities involved, how their "
                          "authority to control the data is respected, and your responsibility and ethics commitments."))
-        submitted = st.form_submit_button("Save study profile", type="primary", use_container_width=True)
 
-    if not submitted:
-        return None
     creators = []
     for row in creators_df.fillna("").to_dict(orient="records"):
         if str(row.get("name") or "").strip():
@@ -485,23 +488,23 @@ def record_form(record: dict) -> dict | None:
 
 # Where each part of the study profile is filled in (longest matching prefix wins).
 ISSUE_PLACES = {
-    "study.fields": "Module 1, section 1 · Your field",
-    "resource": "Module 1, section 2 · The study",
-    "study.discipline": "Module 1, section 2 · The study, under More details",
-    "study.evidence": "Module 1, section 3 · Study design",
-    "study.design": "Module 1, section 3 · Study design",
-    "study.population": "Module 1, section 4 · People and place",
-    "study.context": "Module 1, section 4 · People and place, under More details",
-    "resource.geography": "Module 1, section 4 · People and place, under More details",
-    "resource.collection_dates": "Module 1, section 3 · Study design, under More details",
-    "resource.funding": "Module 1, section 2 · The study, under More details",
-    "study.sources": "Module 1, the Sources box (below People and place)",
-    "education": "Module 1, Education section",
-    "social_science": "Module 1, Social science section",
-    "humanities": "Module 1, Arts and humanities section",
-    "study.ethics": "Module 1, Ethics, consent, and access",
-    "study.ethics.online_data": "Module 1, Ethics: the Online data practices box",
-    "study.care": "Module 1, Indigenous data governance (CARE)",
+    "study.fields": "Module 1, Step 1 · Your field",
+    "resource": "Module 1, Step 2 · The study",
+    "study.discipline": "Module 1, Step 2 · The study, under More details",
+    "study.evidence": "Module 1, Step 3 · Study design",
+    "study.design": "Module 1, Step 3 · Study design",
+    "study.population": "Module 1, Step 4 · People and place",
+    "study.context": "Module 1, Step 4 · People and place, under More details",
+    "resource.geography": "Module 1, Step 4 · People and place, under More details",
+    "resource.collection_dates": "Module 1, Step 3 · Study design, under More details",
+    "resource.funding": "Module 1, Step 2 · The study, under More details",
+    "study.sources": "Module 1, Step 4 · People and place, the Sources box",
+    "education": "Module 1, Step 5 · About your field (Education)",
+    "social_science": "Module 1, Step 5 · About your field (Social science)",
+    "humanities": "Module 1, Step 5 · About your field (Arts and humanities)",
+    "study.ethics": "Module 1, Step 6 · Ethics, consent, and access",
+    "study.ethics.online_data": "Module 1, Step 6 · Ethics: the Online data practices box",
+    "study.care": "Module 1, Step 6 · Ethics: Indigenous data (CARE)",
     "study.constructs": "Module 3, Constructs measured",
     "resource.license": "Module 4, step 2 · Choose a license",
 }
