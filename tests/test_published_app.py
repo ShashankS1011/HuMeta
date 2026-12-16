@@ -339,6 +339,8 @@ def test_try_the_made_up_example():
     assert any("3 of 3 group(s) answered" in m.value for m in at.markdown)  # the example comes answered
     assert not at.button(key="m7_go_4").disabled
     assert any("nothing can be sent to the Library" in i.value for i in at.info)
+    walkthrough = [m.value for m in at.markdown if "Example walkthrough" in m.value]
+    assert len(walkthrough) == 6, walkthrough  # a sign on every step
     at.button(key="m7_example_off").click().run()
     assert "m7_example" not in at.session_state
     assert not any("Read **16 columns**" in s.value for s in at.success)
