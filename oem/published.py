@@ -75,6 +75,18 @@ WHAT_TO_UPLOAD = [
      "Title, authors, year, DOIs for the paper and dataset (only if they have them), who took part, and how consent "
      "and ethics review were handled. HuMeta fills in what it can from the paper or report."),
 ]
+#: For each file in the package: what to do with it (shown in Step 5)
+WHAT_TO_DO = {
+    "START-HERE.md": "Read it",
+    "data-dictionary.csv": "Open it, check it, and share it with your data",
+    "README.md": "Share it with your data",
+    "ddi-codebook.xml": "Share it with your data; no need to open it",
+    "datacite.json / datacite.xml": "Keep it; you type the same details into the repository's form",
+    "humeta.json": "Keep it; HuMeta can read it back",
+    "variable-plan.json": "Only if you'll use Module 2",
+    "codebook.csv / codebook.json": "Keep it; optional to share",
+    "crosswalk.csv": "Keep it; optional to share",
+}
 WHAT_YOU_GET = [
     ("START-HERE.md", "What to do with these files, step by step. For you; don't upload it."),
     ("data-dictionary.csv", "One row per column: original name, HuMeta name, label, construct, type, values, item "
@@ -815,24 +827,53 @@ def renamed_data(df: pd.DataFrame, rows: list[dict]) -> bytes:
 
 # ------------------------------------------------------------------ checking the reviewed table
 def problems(rows: list[dict], study: dict) -> list[str]:
+    """What must be fixed before the download, in plain words: what's wrong, why it matters, and where to fix it.
+    Columns with the same problem are listed together."""
     issues = []
     if not (study.get("title") or "").strip():
-        issues.append("Give the dataset a title.")
+        issues.append("**No dataset title** (Step 3). People find and cite your data by its title.")
     if not study.get("creators"):
-        issues.append("List at least one author.")
-    seen = {}
+        issues.append("**No authors** (Step 3). The authors get the credit when the data are cited.")
+    seen, no_label, no_group = {}, [], []
     for r in included(rows):
         where = f"Column {r['column']} ({r['original']})"
         for p in naming.problems(r["name"]):
-            issues.append(f"{where}: the name {r['name']!r} {p}.")
+            issues.append(f"**{where}**: the HuMeta name `{r['name']}` {p}. Change it in Step 4b, under *HuMeta name*.")
         if r["name"] in seen:
-            issues.append(f"{where}: the name {r['name']!r} is also used for column {seen[r['name']]}.")
+            issues.append(f"**{where}**: the HuMeta name `{r['name']}` is also used for column {seen[r['name']]}. Two "
+                          "columns can't share a name: change one in Step 4b, under *HuMeta name*.")
         seen[r["name"]] = r["column"]
         if not (r.get("label") or "").strip():
-            issues.append(f"{where}: give it a label.")
+            no_label.append(r["column"])
         if not (r.get("construct") or "").strip():
-            issues.append(f"{where}: say what it measures (a construct), or untick it.")
+            no_group.append(r["column"])
+    if no_label:
+        issues.append(f"**{_count(no_label, 'column has', 'columns have')} no short label** ({_letters(no_label)}). "
+                      "A few words say what each holds. Type them in Step 4b, under *Short label*, or use the button "
+                      "below.")
+    if no_group:
+        issues.append(f"**HuMeta doesn't know what {_count(no_group, 'column', 'columns')} measure** "
+                      f"({_letters(no_group)}). Move them into a group in Step 4a, or leave them out of the shared "
+                      "data (untick *Include* in Step 4b, or use the button below).")
     return issues
+
+
+def _count(items: list, one: str, many: str) -> str:
+    return f"1 {one}" if len(items) == 1 else f"{len(items)} {many}"
+
+
+def _letters(columns: list[str], most: int = 12) -> str:
+    return ", ".join(columns[:most]) + (" …" if len(columns) > most else "")
+
+
+def unlabeled(rows: list[dict]) -> list[str]:
+    """Included columns with no label (original headers), for a one-click fix."""
+    return [r["original"] for r in included(rows) if not (r.get("label") or "").strip()]
+
+
+def ungrouped(rows: list[dict]) -> list[str]:
+    """Included columns with no construct (original headers), for a one-click fix."""
+    return [r["original"] for r in included(rows) if not (r.get("construct") or "").strip()]
 
 
 def included(rows: list[dict]) -> list[dict]:
