@@ -464,5 +464,5 @@ def test_profile_check_names_each_question_and_where_it_is():
     # validate() stops at schema errors (an empty title or creator list), so fill those in to reach the questions
     record["resource"]["title"], record["resource"]["creators"] = "A study", [{"name": "Ana Ruiz"}]
     text = " ".join(describe_issue(i) for i in profile.validate(record))
-    assert "**Identifiability** (Module 1, Ethics, consent, and access): This question needs an answer." in text
+    assert "**Identifiability** (Module 1, Step 6 · Ethics, consent, and access): This question needs an answer." in text
     assert "study.ethics" not in text

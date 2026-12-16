@@ -22,18 +22,39 @@ from oem import plan as plan_model
 from oem import profile
 from oem import study_pdf
 from oem.app.common import current_project, navigate_to_module, render_project_download
+from oem.app import example as EX
 from oem.app.profile_form import SPEC_URL, current_record, library, show_issues, store_record
+from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
+
+
+STEPS = [
+    Step("What your study measures", "Measures",
+         "The ideas (constructs) your study measures, from your Module 2 plan. Linking each to the shared list lets "
+         "other studies and data sets find yours."),
+    Step("Check your study profile", "Check",
+         "HuMeta's rules for describing and sharing a study responsibly. Each item says where to fix it.",
+         "Fix the items marked to fix to go on."),
+    Step("Register your study (optional)", "Register",
+         "A DOI is a permanent link for your study's design. Data sets and papers from the study link back to it."),
+    Step("Download the metadata", "Download",
+         "Your study's description in the formats DOI services, data archives, and ERIC read."),
+]
 
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.header("3. Check, Register & Export")
     p = profile.load()
     lib = library()
-    st.caption(
-        f"Complete your study profile with the constructs you measure, check it against the "
-        f"[HuMeta]({SPEC_URL}) responsible-sharing rules, and export metadata that DataCite (DOIs) and ERIC understand."
-    )
     record = current_record()
+    flow = StepFlow("m3_", STEPS, example_key=EX.FLAG)
+    with st.container(key=flow.intro_key):  # shown with Step 1 only
+        EX.offer("m3")
+        st.markdown(
+            f"Four steps: list **what your study measures**, **check** your study profile against the [HuMeta]({SPEC_URL}) "
+            "rules for responsible sharing, **register** the study for a DOI if you like, and **download** its "
+            "description in the formats DOI services (DataCite), data archives (DDI), and ERIC read.")
+        glossary_hint()
+    glossary_sidebar()
     if record is None:
         st.info("Start with your study profile in Module 1.")
         st.button("Go to 1. Describe Your Study", key="m3_to_m1", on_click=navigate_to_module,
@@ -44,59 +65,70 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     construct_names = {cid: label for label, cid in construct_labels.items()}
     instrument_labels = {i["name"]: iid for iid, i in lib.instruments.items()}
     instrument_names = {iid: label for label, iid in instrument_labels.items()}
+    _steps(flow, record, p, lib, construct_labels, construct_names, instrument_labels, instrument_names)
+    flow.finish()
 
-    plan = current_project().get("module2_plan") or {}
-    _from_module_2(record, plan, lib, construct_names)
 
-    st.subheader("Constructs measured")
-    st.caption("The constructs your study measures. Those from your Module 2 variable plan are already listed, "
-               "including ones that are not on the shared construct list. Add, rename, or remove constructs here. "
-               "Linking a construct to the shared list is optional; it helps other studies and datasets find yours.",
-               help=profile.alignment_help("study.constructs"))
+def _steps(flow, record, p, lib, construct_labels, construct_names, instrument_labels, instrument_names) -> None:
+    with flow.step(1):
+        plan = current_project().get("module2_plan") or {}
+        _from_module_2(record, plan, lib, construct_names)
+        st.caption("Those from your Module 2 plan are already listed, including ones that aren't on the shared list. "
+                   "Add, rename, or remove them here, then **Save**. Linking to the shared list (and to a library "
+                   "instrument) is optional.", help=profile.alignment_help("study.constructs"))
+        v = st.session_state.get("profile_form_version", 0)
+        existing = record["study"]["constructs"]
+        with st.form(key=f"m3_constructs_{v}"):
+            table = st.data_editor(
+                pd.DataFrame(
+                    [{"construct": profile.construct_name(lib, c), "shared": construct_names.get(c.get("construct_id")),
+                      "theory": (lib.frameworks.get(c.get("framework_id") or "") or {}).get("label", ""),
+                      "instrument": instrument_names.get(c.get("instrument_id"))} for c in existing]
+                    or [{"construct": None, "shared": None, "theory": "", "instrument": None}],
+                    columns=["construct", "shared", "theory", "instrument"]),
+                num_rows="dynamic", use_container_width=True, key=f"m3_constructs_table_{v}", disabled=["theory"],
+                column_config={
+                    "construct": st.column_config.TextColumn("What it measures (construct)",
+                                                             help="Your name for the idea the study measures."),
+                    "shared": st.column_config.SelectboxColumn(
+                        "Same as on the shared list (optional)", options=sorted(construct_labels),
+                        help="Choose one only if it means the same thing as yours."),
+                    "theory": st.column_config.TextColumn("From theory"),
+                    "instrument": st.column_config.SelectboxColumn("Survey or tool from the library (optional)",
+                                                                   options=sorted(instrument_labels)),
+                },
+            )
+            if st.form_submit_button("Save", type="primary"):
+                record["study"]["constructs"] = _constructs_from_table(lib, table.to_dict(orient="records"), existing,
+                                                                       construct_labels, instrument_labels)
+                store_record(record)
+                st.success("Saved to your project.")
 
-    v = st.session_state.get("profile_form_version", 0)
-    existing = record["study"]["constructs"]
-    with st.form(key=f"m3_constructs_{v}"):
-        table = st.data_editor(
-            pd.DataFrame(
-                [{"construct": profile.construct_name(lib, c), "shared": construct_names.get(c.get("construct_id")),
-                  "theory": (lib.frameworks.get(c.get("framework_id") or "") or {}).get("label", ""),
-                  "instrument": instrument_names.get(c.get("instrument_id"))} for c in existing]
-                or [{"construct": None, "shared": None, "theory": "", "instrument": None}],
-                columns=["construct", "shared", "theory", "instrument"]),
-            num_rows="dynamic", use_container_width=True, key=f"m3_constructs_table_{v}", disabled=["theory"],
-            column_config={
-                "construct": st.column_config.TextColumn("Construct", help="Your name for the construct."),
-                "shared": st.column_config.SelectboxColumn(
-                    "Shared construct (optional)", options=sorted(construct_labels),
-                    help="Choose one only if it means the same thing as your construct."),
-                "theory": st.column_config.TextColumn("From theory"),
-                "instrument": st.column_config.SelectboxColumn("Instrument from the library (optional)",
-                                                               options=sorted(instrument_labels)),
-            },
-        )
-        if st.form_submit_button("Save constructs", type="primary"):
-            record["study"]["constructs"] = _constructs_from_table(lib, table.to_dict(orient="records"), existing,
-                                                                   construct_labels, instrument_labels)
-            store_record(record)
-            st.success("Constructs saved to your project.")
+    with flow.step(2):
+        issues = profile.validate(record, lib, p)
+        if issues:
+            show_issues(issues)
+        else:
+            st.success("✅ Nothing to fix: your study profile follows every rule.")
+        c1, c2 = st.columns(2)
+        c1.button("Edit the study profile in Module 1", key="m3_edit_m1", on_click=navigate_to_module,
+                  args=("1. Describe Your Study",), use_container_width=True)
+        slug = re.sub(r"[^a-z0-9]+", "-", (record["resource"].get("title") or "record").lower()).strip("-")[:50] or "record"
+        c2.download_button("Download the study profile (HuMeta JSON)",
+                           json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"),
+                           file_name=f"{slug}.humeta.json", mime="application/json", key="m3_dl_record",
+                           use_container_width=True)
+        if any(i.severity == "error" for i in issues):
+            return  # registering and the other downloads wait for these
 
-    st.subheader("Profile check")
-    issues = profile.validate(record, lib, p)
-    show_issues(issues)
-    st.button("Edit the study profile in Module 1", key="m3_edit_m1", on_click=navigate_to_module,
-              args=("1. Describe Your Study",))
+    with flow.step(3):
+        _register_study(record)
 
-    st.subheader("Export")
-    slug = re.sub(r"[^a-z0-9]+", "-", (record["resource"].get("title") or "record").lower()).strip("-")[:50] or "record"
-    st.download_button("Study profile (HuMeta JSON)", json.dumps(record, ensure_ascii=False, indent=2).encode("utf-8"),
-                       file_name=f"{slug}.humeta.json", mime="application/json", key="m3_dl_record",
-                       use_container_width=True)
-    if any(i.severity == "error" for i in issues):
-        st.info("Fix the items above to enable the DataCite and ERIC exports.")
-        return
-    _register_study(record)
-    st.subheader("Other exports")
+    with flow.step(4):
+        _exports(record, p, lib, slug)
+
+
+def _exports(record: dict, p, lib, slug: str) -> None:
     datacite = profile.to_datacite_json(record, lib, p, "StudyRegistration")
     c1, c2 = st.columns(2)
     with c1:
@@ -111,7 +143,7 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                                use_container_width=True)
         else:
             st.button("DataCite 4.7 metadata (XML)", disabled=True, use_container_width=True, key="m3_dl_dcxml_off",
-                      help="DataCite XML requires a DOI. Register the study above to get one.")
+                      help="DataCite XML requires a DOI. Register the study (Step 3) to get one.")
     plan = current_project().get("module2_plan")
     has_plan = bool((plan or {}).get("constructs") or (plan or {}).get("standard_variables")
                     or (plan or {}).get("external_variables"))
@@ -203,7 +235,6 @@ def _from_module_2(record: dict, plan: dict, lib, construct_names: dict) -> None
 
 def _register_study(record: dict) -> None:
     """Register the study (its design) in the STEMEd+ Commons Library's Studies collection, and save its DOI."""
-    st.subheader("Register your study in the STEMEd+ Commons Library")
     res = record["resource"]
     doi = (res.get("identifier") or {}).get("value") if (res.get("identifier") or {}).get("type") == "DOI" else None
     if doi:

@@ -22,7 +22,9 @@ from oem import recommend as R
 from oem import credit, notify
 from oem.app.common import (current_project, notify_token, open_review_pull_request, public_submission_warning,
                              render_credit_fields, render_notify_field)
+from oem.app import example as EX
 from oem.app.profile_form import library
+from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
 
 PRIVATE = "Upload my dataset (.csv): analyzed in this session only, never stored"
 EXAMPLE = "Use example data (synthetic, not research data)"
@@ -36,155 +38,170 @@ TOOLS = [
 ]
 
 
+STEPS = [
+    Step("Your data", "Data", "The data to analyze: your own file (read in this session only) or made-up example data.",
+         "Choose or upload data to go on."),
+    Step("Match columns to your plan", "Match",
+         "Which columns belong to which measure. HuMeta matches them by the names in your Module 2 plan.",
+         "Match at least one column to a scale to go on."),
+    Step("Results for each measure", "Results",
+         "For each measure: averages, a score, and how consistently its questions agree (reliability)."),
+    Step("Relationships and comparisons", "Comparisons",
+         "How scores relate, and how groups or time points differ. Choose the tests that fit your questions."),
+    Step("Download and reproduce", "Download",
+         "Scores, results tables, a report, and an R script that reproduces everything on your own computer."),
+]
+
+
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     lib = library()
     st.header("5. Descriptive & Scale Analytics")
-    st.caption(
-        "Analyze your data by construct, using the variable plan from Module 2. Columns are matched to your plan by "
-        "their shared variable names. Each construct gets descriptives, a scale score, and reliability; then you can "
-        "correlate scores, compare groups or timepoints, test categorical associations, and run regressions. "
-        "Statistics are computed with pingouin, a peer-reviewed open-source package, and you "
-        "can download an R script that reproduces them."
-    )
+    flow = StepFlow("m5_", STEPS, example_key=EX.FLAG)
+    with st.container(key=flow.intro_key):  # shown with Step 1 only
+        EX.offer("m5")
+        st.markdown(
+            "Analyze your data **by what it measures**, using the plan from Module 2: each measure gets averages, a "
+            "score, and its reliability; then you can correlate scores, compare groups or time points, test "
+            "associations, and run regressions. Statistics come from pingouin, a peer-reviewed open-source package, "
+            "and you can download an R script that reproduces them.")
+        glossary_hint()
+    glossary_sidebar()
+    _steps(flow, lib, publish_disabled, publish_hint)
+    if flow.finish() == flow.reached:  # the last step you can reach: other tools, and suggest an analysis
+        _other_tools()
+        _recommend_analysis(publish_disabled, publish_hint)
+
+
+def _steps(flow, lib, publish_disabled: bool, publish_hint: str | None) -> None:
     plan = P.normalize(current_project().get("module2_plan"), lib)
     has_plan = bool(plan["measures"])
 
-    # ------------------------------------------------------------ Step 1
-    st.subheader("Step 1 · Data")
-    options = [EXAMPLE, PRIVATE]
-    source = st.radio("Data to analyze", options, key="m5_source")
-    df = None
-    if source == PRIVATE:
-        st.caption("🔒 Your file is read into memory for this browser session only. It is not saved, uploaded to "
-                   "GitHub, or shared, and it is discarded when you reload or leave the page.")
-        upload = st.file_uploader("Your dataset (.csv)", type=["csv"], key="m5_upload")
-        if upload is not None:
-            try:
-                df = pd.read_csv(upload)
-            except (UnicodeDecodeError, pd.errors.EmptyDataError, pd.errors.ParserError) as error:
-                st.error(f"Could not read the CSV: {error}")
-    else:
-        if has_plan:
-            st.info("Example data are synthetic, generated to look like your Module 2 variable plan's codebook. Use "
-                    "them to try the module, not for research.")
+    with flow.step(1):
+        options = [EXAMPLE, PRIVATE]
+        source = st.radio("Data to analyze", options, key="m5_source")
+        df = None
+        if source == PRIVATE:
+            st.caption("🔒 Your file is read into memory for this browser session only. It is not saved, uploaded to "
+                       "GitHub, or shared, and it is discarded when you reload or leave the page.")
+            upload = st.file_uploader("Your dataset (.csv)", type=["csv"], key="m5_upload")
+            if upload is not None:
+                try:
+                    df = pd.read_csv(upload)
+                except (UnicodeDecodeError, pd.errors.EmptyDataError, pd.errors.ParserError) as error:
+                    st.error(f"Could not read the CSV: {error}")
         else:
-            plan, has_plan = A.sample_plan(lib), True
-            st.info("You have no variable plan yet, so the example uses a sample one: Self-Determination Theory's "
-                    "autonomy, competence, and relatedness, each measured with 5-point agreement items before and after "
-                    "a course, for 120 made-up participants in three groups. The data are synthetic, for trying the "
-                    "module only. Save your own plan in Module 2 to get example data shaped like your study.")
-        df = A.example_data(lib, plan)
-    if df is None or df.empty:
-        if not has_plan:
-            st.caption("Tip: save a variable plan in Module 2 so columns are matched to your constructs automatically.")
-        _other_tools()
-        _recommend_analysis(publish_disabled, publish_hint)
-        return
-    st.caption(f"{len(df):,} rows · {len(df.columns):,} columns")
-    with st.expander("Preview the first rows"):
-        st.dataframe(df.head(10), use_container_width=True, hide_index=True)
-
-    # ------------------------------------------------------------ Step 2
-    st.subheader("Step 2 · Match columns to your variable plan")
-    columns = list(df.columns)
-    if has_plan:
-        scales, standard, unmatched = A.match_columns(lib, plan, columns)
-        st.dataframe(pd.DataFrame([{"Scale (construct: measure)": s.label, "Matched columns": len(s.columns),
-                                    "Expected": len(s.expected), "Not found": ", ".join(s.missing[:6]) + (" …" if len(s.missing) > 6 else "")}
-                                   for s in scales]), use_container_width=True, hide_index=True)
-        if standard:
-            st.caption("Standard variables found: " + ", ".join(standard))
-        st.caption("Columns are matched by the variable names in your codebook. Adjust any scale below if your file uses "
-                   "different names." + (f" Columns not in the plan: {', '.join(unmatched[:12])}" + (" …" if len(unmatched) > 12 else "")
-                                         if unmatched else ""))
-        with st.expander("Adjust which columns belong to each scale"):
-            for s in scales:
-                s.columns = st.multiselect(s.label, columns, default=s.columns, key=f"m5_cols_{s.key}")
-    else:
-        st.info("No variable plan in your project. Build one in Module 2 so columns are matched to your constructs "
-                "automatically, or define scales here.")
-        count = st.number_input("How many scales?", min_value=1, max_value=20, value=1, step=1, key="m5_nscales")
-        scales = []
-        for i in range(int(count)):
-            c1, c2 = st.columns([1, 3])
-            name = c1.text_input(f"Scale {i + 1} name", value=f"Scale {i + 1}", key=f"m5_name_{i}")
-            chosen = c2.multiselect(f"Columns in scale {i + 1}", columns, key=f"m5_manual_{i}")
-            if chosen:
-                scales.append(A.manual_scale(name, chosen))
-    scales = [s for s in scales if s.columns]
-    if not scales:
-        st.warning("No columns are matched to a scale yet.")
-        _other_tools()
-        _recommend_analysis(publish_disabled, publish_hint)
-        return
-
-    # ------------------------------------------------------------ Step 3
-    st.subheader("Step 3 · Results by construct")
-    method = st.radio("Scale score", list(A.SCORE_METHODS), format_func=A.SCORE_METHODS.get, horizontal=True, key="m5_method")
-    scores = pd.DataFrame(index=df.index)
-    reliabilities: dict[str, dict] = {}
-    try:
-        for s in scales:
-            st.markdown(f"#### {s.label}")
-            data = A.items(df, s)
-            if s.data_type == "binary":
-                st.caption("Codes in a coding scheme: how often each code is present.")
-                st.dataframe(A.prevalence(df, s).round(1), use_container_width=True, hide_index=True)
-                continue
-            scores[s.label] = A.score(df, s, method)
-            rel = A.reliability(data)
-            reliabilities[s.key] = rel
-            c1, c2, c3 = st.columns(3)
-            c1.metric("Average scale score", f"{scores[s.label].mean():.2f}", help=f"SD {scores[s.label].std():.2f}; "
-                      f"{int(scores[s.label].notna().sum())} rows with a score")
-            c2.metric("Items", rel["items"])
-            if rel["alpha"] is not None:
-                c3.metric("Cronbach's alpha", f"{rel['alpha']:.2f}", help=f"95% CI {rel['ci_low']:.2f} to {rel['ci_high']:.2f}; "
-                          f"{rel['n']} complete cases. Interpret in light of the instrument, sample, and context.")
+            if has_plan:
+                st.info("Example data are synthetic, generated to look like your Module 2 variable plan's codebook. Use "
+                        "them to try the module, not for research.")
             else:
-                c3.metric("Cronbach's alpha", "—", help="Needs at least two items and three complete cases.")
-            with st.expander("Item statistics"):
-                st.dataframe((rel["item_stats"] if not rel["item_stats"].empty else A.descriptives(data)).round(3),
-                             use_container_width=True, hide_index=True)
-    except RuntimeError as error:
-        st.error(str(error))
-        return
+                plan, has_plan = A.sample_plan(lib), True
+                st.info("You have no variable plan yet, so the example uses a sample one: Self-Determination Theory's "
+                        "autonomy, competence, and relatedness, each measured with 5-point agreement items before and after "
+                        "a course, for 120 made-up participants in three groups. The data are synthetic, for trying the "
+                        "module only. Save your own plan in Module 2 to get example data shaped like your study.")
+            df = A.example_data(lib, plan)
+        if df is None or df.empty:
+            if not has_plan:
+                st.caption("Tip: save a variable plan in Module 2 so columns are matched to your constructs automatically.")
+            return
+        st.caption(f"{len(df):,} rows · {len(df.columns):,} columns")
+        with st.expander("Preview the first rows"):
+            st.dataframe(df.head(10), use_container_width=True, hide_index=True)
 
-    # ------------------------------------------------------------ Step 4
-    st.subheader("Step 4 · Relationships and comparisons")
-    try:
-        corr_table, corr_method, tests = _relationships(df, scores, scales)
-    except RuntimeError as error:
-        st.error(str(error))
-        return
-    score_desc = A.descriptives(scores)
+    with flow.step(2):
+        columns = list(df.columns)
+        if has_plan:
+            scales, standard, unmatched = A.match_columns(lib, plan, columns)
+            st.dataframe(pd.DataFrame([{"Scale (construct: measure)": s.label, "Matched columns": len(s.columns),
+                                        "Expected": len(s.expected), "Not found": ", ".join(s.missing[:6]) + (" …" if len(s.missing) > 6 else "")}
+                                       for s in scales]), use_container_width=True, hide_index=True)
+            if standard:
+                st.caption("Standard variables found: " + ", ".join(standard))
+            st.caption("Columns are matched by the variable names in your codebook. Adjust any scale below if your file uses "
+                       "different names." + (f" Columns not in the plan: {', '.join(unmatched[:12])}" + (" …" if len(unmatched) > 12 else "")
+                                             if unmatched else ""))
+            with st.expander("Adjust which columns belong to each scale"):
+                for s in scales:
+                    s.columns = st.multiselect(s.label, columns, default=s.columns, key=f"m5_cols_{s.key}")
+        else:
+            st.info("No variable plan in your project. Build one in Module 2 so columns are matched to your constructs "
+                    "automatically, or define scales here.")
+            count = st.number_input("How many scales?", min_value=1, max_value=20, value=1, step=1, key="m5_nscales")
+            scales = []
+            for i in range(int(count)):
+                c1, c2 = st.columns([1, 3])
+                name = c1.text_input(f"Scale {i + 1} name", value=f"Scale {i + 1}", key=f"m5_name_{i}")
+                chosen = c2.multiselect(f"Columns in scale {i + 1}", columns, key=f"m5_manual_{i}")
+                if chosen:
+                    scales.append(A.manual_scale(name, chosen))
+        scales = [s for s in scales if s.columns]
+        if not scales:
+            st.warning("No columns are matched to a scale yet.")
+            return
 
-    # ------------------------------------------------------------ Step 5
-    st.subheader("Step 5 · Download and reproduce")
-    st.caption(f"Statistics: {A.PINGOUIN_CITATION}")
-    tables = A.results_tables(scales, reliabilities, corr_table)
-    d1, d2, d3, d4 = st.columns(4)
-    d1.download_button("Scale scores (CSV)", scores.to_csv(index=False).encode("utf-8"), file_name="scale_scores.csv",
-                       mime="text/csv", key="m5_dl_scores",
-                       help="Scores for each row of your data. Keep this file as private as the data.")
-    results = io.StringIO()
-    for name, frame in tables.items():
-        results.write(f"# {name}\n")
-        frame.to_csv(results, index=False)
-        results.write("\n")
-    d2.download_button("Results tables (CSV)", results.getvalue().encode("utf-8"), file_name="module5_results.csv",
-                       mime="text/csv", key="m5_dl_results")
-    try:
-        pdf = A.pdf_report("HuMeta Portal: Module 5 results", len(df), scales, score_desc, reliabilities, corr_table, method)
-        d3.download_button("Report (PDF)", pdf, file_name="module5_report.pdf", mime="application/pdf", key="m5_dl_pdf")
-    except Exception as error:  # reportlab problems should not hide the results
-        d3.caption(f"PDF unavailable: {error}")
-    d4.download_button("R script (psych)", A.r_script(scales, method, corr_method, tests).encode("utf-8"),
-                       file_name="module5_analysis.R", mime="text/plain", key="m5_dl_r",
-                       help="Reproduces these analyses in R on your own computer, including McDonald's omega and any "
-                            "comparisons or regressions you ran in Step 4.")
-    _other_tools()
-    _recommend_analysis(publish_disabled, publish_hint)
+    with flow.step(3):
+        method = st.radio("Scale score", list(A.SCORE_METHODS), format_func=A.SCORE_METHODS.get, horizontal=True, key="m5_method")
+        scores = pd.DataFrame(index=df.index)
+        reliabilities: dict[str, dict] = {}
+        try:
+            for s in scales:
+                st.markdown(f"#### {s.label}")
+                data = A.items(df, s)
+                if s.data_type == "binary":
+                    st.caption("Tick boxes or codes: how often each one is chosen or present. They're counted, not "
+                               "averaged, so there's no scale score or reliability.")
+                    st.dataframe(A.prevalence(df, s).round(1), use_container_width=True, hide_index=True)
+                    continue
+                scores[s.label] = A.score(df, s, method)
+                rel = A.reliability(data)
+                reliabilities[s.key] = rel
+                c1, c2, c3 = st.columns(3)
+                c1.metric("Average scale score", f"{scores[s.label].mean():.2f}", help=f"SD {scores[s.label].std():.2f}; "
+                          f"{int(scores[s.label].notna().sum())} rows with a score")
+                c2.metric("Items", rel["items"])
+                if rel["alpha"] is not None:
+                    c3.metric("Cronbach's alpha", f"{rel['alpha']:.2f}", help=f"95% CI {rel['ci_low']:.2f} to {rel['ci_high']:.2f}; "
+                              f"{rel['n']} complete cases. Interpret in light of the instrument, sample, and context.")
+                else:
+                    c3.metric("Cronbach's alpha", "—", help="Needs at least two items and three complete cases.")
+                with st.expander("Item statistics"):
+                    st.dataframe((rel["item_stats"] if not rel["item_stats"].empty else A.descriptives(data)).round(3),
+                                 use_container_width=True, hide_index=True)
+        except RuntimeError as error:
+            st.error(str(error))
+            return
+
+    with flow.step(4):
+        try:
+            corr_table, corr_method, tests = _relationships(df, scores, scales)
+        except RuntimeError as error:
+            st.error(str(error))
+            return
+        score_desc = A.descriptives(scores)
+
+    with flow.step(5):
+        st.caption(f"Statistics: {A.PINGOUIN_CITATION}")
+        tables = A.results_tables(scales, reliabilities, corr_table)
+        d1, d2, d3, d4 = st.columns(4)
+        d1.download_button("Scale scores (CSV)", scores.to_csv(index=False).encode("utf-8"), file_name="scale_scores.csv",
+                           mime="text/csv", key="m5_dl_scores",
+                           help="Scores for each row of your data. Keep this file as private as the data.")
+        results = io.StringIO()
+        for name, frame in tables.items():
+            results.write(f"# {name}\n")
+            frame.to_csv(results, index=False)
+            results.write("\n")
+        d2.download_button("Results tables (CSV)", results.getvalue().encode("utf-8"), file_name="module5_results.csv",
+                           mime="text/csv", key="m5_dl_results")
+        try:
+            pdf = A.pdf_report("HuMeta Portal: Module 5 results", len(df), scales, score_desc, reliabilities, corr_table, method)
+            d3.download_button("Report (PDF)", pdf, file_name="module5_report.pdf", mime="application/pdf", key="m5_dl_pdf")
+        except Exception as error:  # reportlab problems should not hide the results
+            d3.caption(f"PDF unavailable: {error}")
+        d4.download_button("R script (psych)", A.r_script(scales, method, corr_method, tests).encode("utf-8"),
+                           file_name="module5_analysis.R", mime="text/plain", key="m5_dl_r",
+                           help="Reproduces these analyses in R on your own computer, including McDonald's omega and any "
+                                "comparisons or regressions you ran in Step 4.")
 
 
 def _relationships(df: pd.DataFrame, scores: pd.DataFrame, scales: list) -> tuple[pd.DataFrame, str, list[dict]]:

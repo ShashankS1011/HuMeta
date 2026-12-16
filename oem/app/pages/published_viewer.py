@@ -17,7 +17,9 @@ import streamlit as st
 from oem import catalog as CAT
 from oem import datasets as D
 from oem.app.common import load_published_summaries, navigate_to_module
+from oem.app import example as EX
 from oem.app.profile_form import current_record, library
+from oem.app.steps import glossary_hint, glossary_sidebar
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -42,10 +44,17 @@ def _catalog() -> dict | None:
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.header("🔎 Find Related Data")
-    st.caption(
-        "Datasets in the [STEMEd+ Commons Library](" + D.DATA_COLLECTION_URL + ") that used the same instruments, constructs, or "
-        "theories as your study. The data stay in the STEMEd+ Commons Library; follow a link to see each deposit and its terms."
-    )
+    EX.offer("m6")
+    st.markdown(
+        "Find data sets in the [STEMEd+ Commons Library](" + D.DATA_COLLECTION_URL + ") that used the same surveys "
+        "(instruments), ideas (constructs), or theories as your study, or that have the variables you need. The data "
+        "stay in the Library; follow a link to see each deposit and its terms. Four tabs:\n\n"
+        "* **Related to my study**: data sets that share something with your study profile.\n"
+        "* **Find variables across studies**: search for a variable, such as age or belonging, and request it from "
+        "several data sets at once.\n"
+        "* **All datasets** and **Shared study summaries**: browse everything.")
+    glossary_hint()
+    glossary_sidebar()
     tab_related, tab_variables, tab_all, tab_summaries = st.tabs(
         ["Related to my study", "Find variables across studies", "All datasets", "Shared study summaries"])
     index = _dataset_index()

@@ -23,3 +23,15 @@ def test_the_example_project_is_valid_and_complete():
     assert P.problems(lib, plan) == []
     assert {c["label"] for c in plan["constructs"]} == {"Love for ice cream", "Favorite ice cream flavors"}
     assert len(plan["measures"]) == 9 and plan["relationships"]
+
+
+def test_tick_boxes_are_counted_not_averaged():
+    """Questions answered with a tick box are binary, so Module 5 shows how often each is chosen."""
+    from oem import analysis as A
+    lib = Library.load()
+    plan = P.normalize(json.loads((EXAMPLES / "ice-cream-project.json").read_text())["module2_plan"], lib)
+    types = {v.name: v.data_type for v in P.build_codebook(lib, plan).variables}
+    assert types["flav_vanilla"] == "binary" and types["lics_1"] == "ordinal"
+    scales, _, _ = A.match_columns(lib, plan, list(A.example_data(lib, plan).columns))
+    assert {s.construct: s.data_type for s in scales} == {"Love for ice cream": "ordinal",
+                                                         "Favorite ice cream flavors": "binary"}
