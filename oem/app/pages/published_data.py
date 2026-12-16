@@ -261,8 +261,15 @@ def _steps(flow: StepFlow, publish_disabled: bool, publish_hint: str | None) -> 
         slug = re.sub(r"[^a-z0-9]+", "-", study["title"].lower()).strip("-")[:40] or "dataset"
         st.download_button("⬇️ Download the metadata (.zip)", PD.zip_package(files), file_name=f"HuMeta-metadata-{slug}.zip",
                            mime="application/zip", type="primary")
-        with st.expander("What's in the .zip, and what to do with each file"):
-            st.markdown("\n".join(f"* `{n}` · **{PD.WHAT_TO_DO.get(n, '')}.** {w}" for n, w in PD.WHAT_YOU_GET))
+        with st.container(border=True):  # every file, in plain sight: what goes in the deposit, and what doesn't
+            st.markdown("#### What to do with each file in the .zip")
+            cols = st.columns(len(PD.FILE_GROUPS))
+            for col, (heading, line, names) in zip(cols, PD.FILE_GROUPS):
+                col.markdown(f"**{heading}**  \n{line}\n\n" + "\n".join(f"* `{n}`" for n in names))
+            st.caption("📌 `humeta.json` makes your data set's card in the HuMeta Library: how the data were collected, who "
+                       "took part, and how to use them responsibly. Without it, the card shows only the data dictionary.")
+            with st.expander("What each file is"):
+                st.markdown("\n".join(f"* `{n}` · **{PD.WHAT_TO_DO.get(n, '')}.** {w}" for n, w in PD.WHAT_YOU_GET))
         with st.container(border=True):
             st.markdown("**Optional: your data with HuMeta column names.** A copy of your data file with only the columns "
                         "you included, renamed to the HuMeta names above, without summary rows. If you share this copy, "
