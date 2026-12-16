@@ -336,6 +336,9 @@ def test_try_the_made_up_example():
     assert not at.exception, [str(e.value) for e in at.exception]
     assert any("Read **16 columns**" in s.value for s in at.success), [s.value for s in at.success]
     assert any("found 3 group(s)" in m.value for m in at.markdown)
+    assert any("3 of 3 group(s) answered" in m.value for m in at.markdown)  # the example comes answered
+    assert not at.button(key="m7_go_4").disabled
+    assert any("nothing can be sent to the Library" in i.value for i in at.info)
     at.button(key="m7_example_off").click().run()
     assert "m7_example" not in at.session_state
     assert not any("Read **16 columns**" in s.value for s in at.success)

@@ -71,7 +71,7 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.title("7. Describe Existing Data")
     if st.session_state.get(K + "example"):
         _example_banner()
-    top = st.container()  # where you are: filled in at the end, once HuMeta knows how far you can go
+    top = st.container(key=K + "where")  # where you are: filled in at the end, once HuMeta knows how far you can go
     with st.container(key=K + "intro"):  # shown with Step 1 only
         st.markdown(
             "Already have data? Use this module for any study whose data are already collected: **published or not**, "
@@ -259,8 +259,7 @@ def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
         st.download_button("⬇️ Download the metadata (.zip)", PD.zip_package(files), file_name=f"HuMeta-metadata-{slug}.zip",
                            mime="application/zip", type="primary")
         with st.expander("What's in the .zip, and what to do with each file"):
-            st.dataframe(pd.DataFrame([{"File": n, "What it is": w, "What to do": PD.WHAT_TO_DO.get(n, "")}
-                                       for n, w in PD.WHAT_YOU_GET]), hide_index=True, use_container_width=True)
+            st.markdown("\n".join(f"* `{n}` · **{PD.WHAT_TO_DO.get(n, '')}.** {w}" for n, w in PD.WHAT_YOU_GET))
         with st.container(border=True):
             st.markdown("**Optional: your data with HuMeta column names.** A copy of your data file with only the columns "
                         "you included, renamed to the HuMeta names above, without summary rows. If you share this copy, "
@@ -275,6 +274,10 @@ def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
                                    in enumerate(PD.next_steps(json.loads(files["humeta.json"])), 1)))
 
     with _step(run, 6):
+        if st.session_state.get(K + "example"):  # made-up data never goes to the Library
+            st.info("🍦 In the example, nothing can be sent to the Library: look around, and use your own data to send "
+                    "something for real.")
+            publish_disabled, publish_hint = True, "Not in the example."
         st.subheader("6a · What's new: constructs, instruments, scales")
         _suggest_additions(rows, study, lib, publish_disabled, publish_hint)
         st.subheader("6b · Your survey, protocol, or coding scheme")
@@ -284,7 +287,9 @@ def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
 FIELD_NAMES = {"human_subjects_review": "Ethics review", "consent": "Consent to take part",
                "consent_for_sharing": "Consent for data sharing", "identifiability": "Identifiability of the shared file",
                "access_level": "Access", "research_field": "Field", "participant_role": "Who took part",
-               "sample_size": "Number of participants", "creators": "Authors", "title": "Dataset title"}
+               "participant_roles": "Who took part", "study_designs": "Study design", "indigenous_data":
+               "Indigenous data (under Ethics and sharing)", "sample_size": "Number of participants",
+               "creators": "Authors", "title": "Dataset title"}
 
 
 def _field_name(element: str) -> str:
@@ -344,12 +349,15 @@ def _navigation(top, run: dict) -> None:
         return
     current = max(1, min(int(ss.get(K + "step", 1)), reached))
     ss[K + "step"] = current
+    visited = ss.setdefault(K + "visited", set())
+    visited.add(current)
     title, short = STEPS[current - 1][:2]
     with top:
         st.progress(current / len(STEPS), text=f"**Step {current} of {len(STEPS)}** · {title}")
         cols = st.columns(len(STEPS))
         for n, (_, name, _, _) in enumerate(STEPS, 1):
-            cols[n - 1].button(("✅ " if n < reached and n != current else "") + f"{n}. {name}", key=f"{K}go_{n}",
+            done = n in visited and n < reached and n != current  # seen, and finished enough to go on
+            cols[n - 1].button(("✅ " if done else "") + f"{n}. {name}", key=f"{K}go_{n}",
                                disabled=n > reached, type="primary" if n == current else "secondary",
                                use_container_width=True, on_click=_go, args=(n,))
     for n, slot in run["slots"].items():
@@ -373,7 +381,7 @@ def _navigation(top, run: dict) -> None:
         usage.count(usage.path(ss.get("app_mode", ""), "example-step" if ss.get(K + "example") else "step",
                                f"{current}-{short}"), event=True)
     if ss.pop(K + "scroll", False):
-        scroll_to_top()
+        scroll_to_top(f".st-key-{K}where")
 
 
 def _fix_these(issues: list[str], rows: list[dict]) -> None:
@@ -438,6 +446,7 @@ def _start() -> None:
                 _reset(rerun=False)
                 ss[K + "example"] = True
                 ss[K + "route"] = GUIDED
+                ss[K + "answers"] = json.loads((EXAMPLES / "ice-cream-answers.json").read_text())
                 usage.count(usage.path(ss.get("app_mode", ""), "try-the-example"), event=True)
                 st.rerun()
 
@@ -445,8 +454,9 @@ def _start() -> None:
 def _example_banner() -> None:
     with st.container(border=True):
         st.markdown("🍦 **You're trying HuMeta with made-up data**: a short survey about loving ice cream (20 pretend "
-                    "students), and the survey file it came from. Click through every step; nothing you do here is "
-                    "sent anywhere.")
+                    "students), and the survey file it came from. Step 2's questions are already answered, so you can "
+                    "click through every step: open any group to see what HuMeta asks, and change anything. Nothing "
+                    "you do here is sent anywhere.")
         if st.button("Stop the example and use my own data", key=K + "example_off"):
             _reset()
 
@@ -464,23 +474,18 @@ def _reset(rerun: bool = True) -> None:
 
 
 def _what_you_need() -> None:
-    c1, c2 = st.columns(2)
-    with c1:
-        st.subheader("What you upload")
-        for name, need, what in PD.WHAT_TO_UPLOAD:
-            st.markdown(f"**{name}** ({need})  \n{what}")
-    with c2:
-        st.subheader("What you get")
-        st.markdown("A .zip of metadata files:")
-        for name, what in PD.WHAT_YOU_GET[:3]:
-            st.markdown(f"* `{name}`: {what}")
-        with st.expander("All files"):
-            for name, what in PD.WHAT_YOU_GET[3:]:
-                st.markdown(f"* `{name}`: {what}")
-    with st.expander("👀 See an example: three rows of a data dictionary"):
+    with st.expander("📋 What you upload, and what you get back"):
+        c1, c2 = st.columns(2)
+        with c1:
+            st.markdown("#### What you upload")
+            for name, need, what in PD.WHAT_TO_UPLOAD:
+                st.markdown(f"**{name}** ({need})  \n{what}")
+        with c2:
+            st.markdown("#### What you get")
+            st.markdown("A .zip of metadata files:\n\n" + "\n".join(f"* `{name}`: {what}" for name, what in PD.WHAT_YOU_GET))
+        st.markdown("**👀 An example: three rows of a data dictionary.** One row per column of your file, with its "
+                    "original header, so anyone reusing the data knows what each column holds.")
         st.dataframe(EXAMPLE, hide_index=True, use_container_width=True)
-        st.caption("One row per column of your file, with its original header, so anyone reusing the data knows what "
-                   "each column holds.")
 
 
 def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
@@ -554,6 +559,9 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
                             format_func=lambda t: p.label("research_field", t), key=K + "fields")
     roles = c2.multiselect("Who took part", [t["id"] for t in p.vocab("participant_role")],
                            format_func=lambda t: p.label("participant_role", t), key=K + "roles")
+    designs = st.multiselect("Study design", [t["id"] for t in p.vocab("study_design")],
+                             format_func=lambda t: p.label("study_design", t), key=K + "designs",
+                             placeholder="For example: cross-sectional, pre/post, qualitative")
     with st.expander("Ethics and sharing (HuMeta checks these before open sharing)", expanded=False):
         c1, c2 = st.columns(2)
         with c1:
@@ -565,6 +573,8 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
             access = pick("access_level", "Access", "access")
             gov = st.text_input("Notes (for example, IRB number)", value=f"IRB {facts['irb']}" if facts.get("irb") else "",
                                 key=K + "gov")
+        indigenous = pick("indigenous_data", "Do the data come from or concern Indigenous peoples or lands?",
+                          "indigenous")
     creators = []
     for line in (authors or "").splitlines():
         if line.strip():
@@ -576,6 +586,7 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
             "version_changes": (changes or "").strip() if previous else "",
             "keywords": [k.strip() for k in (keywords or "").split(",") if k.strip()], "fields": fields,
             "participant_roles": roles, "sample_size": int(sample) if sample else None,
+            "study_designs": designs, "indigenous_data": indigenous,
             "human_subjects_review": review, "consent": consent, "consent_for_sharing": sharing,
             "identifiability": ident, "access_level": access, "governance_notes": gov or None,
             "construct_definitions": st.session_state.get(K + "defs", {}),
@@ -612,7 +623,8 @@ def _review_table(rows: list[dict], lib) -> list[dict]:
     def table(part: list[dict], name: str, first: list[str]) -> list[dict]:
         shape = hashlib.sha1("|".join(r["original"] for r in part).encode()).hexdigest()[:8]
         edited = st.data_editor(pd.DataFrame(part), key=f"{K}table_{name}_{shape}", hide_index=True,
-                                use_container_width=True, num_rows="fixed", column_order=first + order,
+                                use_container_width=True, num_rows="fixed",
+                                column_order=first + [c for c in order if c not in first],
                                 disabled=["column", "original", "observed", "construct", "why"], column_config=config)
         return edited.fillna("").to_dict("records")
 
@@ -1065,16 +1077,17 @@ def _guided(cards_left: tuple, suggested: list[dict], observed: dict) -> dict | 
                                             "options": card["options"], "source": "own"})
         problems = G.card_problems(card, a)
         first_open = bool(problems) and done == n - 1  # the first group still to answer
-        done += not problems
         icon = "✅" if not problems else "✏️"
         with st.expander(f"{icon} {n}. {card['title']}", expanded=first_open):
             _library_hint(card, a, lib)
             _card(card, a, candidates)
             _value_check(card, a, observed)
-            for issue in G.card_problems(card, a):
+            left = G.card_problems(card, a)  # with this run's answers, so the count isn't one change behind
+            for issue in left:
                 st.caption(f"• {issue}")
             if len(cards) > 1 and a.get("keep"):
                 _copy_to_others(card, cards, answers)
+        done += not left
     st.markdown(f"**{done} of {len(cards)} group(s) answered.**")
     st.subheader("The other columns")
     st.caption("Columns that aren't answers to these questions: the participant ID, demographics, survey metadata, "
