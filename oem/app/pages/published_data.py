@@ -447,6 +447,8 @@ def _start() -> None:
                 ss[K + "example"] = True
                 ss[K + "route"] = GUIDED
                 ss[K + "answers"] = json.loads((EXAMPLES / "ice-cream-answers.json").read_text())
+                ss[K + "title"] = "Love for ice cream (made-up example data)"
+                ss[K + "authors"] = "Example, Rosa\nSample, Sam"
                 usage.count(usage.path(ss.get("app_mode", ""), "try-the-example"), event=True)
                 st.rerun()
 
