@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import hashlib
 import io
-from contextlib import contextmanager
 import json
 import re
 
@@ -32,8 +31,9 @@ from oem import naming
 from oem import measures_template as MT
 from oem import published as PD
 from oem import recommend as R
+from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
 from oem.app.common import (notify_token, open_review_pull_request, public_submission_warning, render_credit_fields,
-                            render_notify_field, scroll_to_top)
+                            render_notify_field)
 from oem.app.profile_form import library
 
 K = "m7_"
@@ -71,8 +71,8 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.title("7. Describe Existing Data")
     if st.session_state.get(K + "example"):
         _example_banner()
-    top = st.container(key=K + "where")  # where you are: filled in at the end, once HuMeta knows how far you can go
-    with st.container(key=K + "intro"):  # shown with Step 1 only
+    flow = StepFlow(K, STEPS)  # where you are: filled in at the end, once HuMeta knows how far you can go
+    with st.container(key=flow.intro_key):  # shown with Step 1 only
         st.markdown(
             "Already have data? Use this module for any study whose data are already collected: **published or not**, "
             "including finished studies still being written up and theses. Upload the **data file** and, if there is "
@@ -84,21 +84,17 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         if not st.session_state.get(K + "example"):
             _start()
         _what_you_need()
-        st.caption("New to metadata? **📖 Words HuMeta uses**, in the sidebar, explains every term in plain language. "
-                   "Hover over a ❔ beside a box for a short note.")
+        glossary_hint()
         st.divider()
-    with st.sidebar:
-        with st.expander("📖 Words HuMeta uses", expanded=False):
-            st.markdown(W.markdown())
-    run = {"reached": 0, "slots": {}}
-    _steps(run, publish_disabled, publish_hint)
-    _navigation(top, run)  # not reached after an error: then every step shows, as before
+    glossary_sidebar()
+    _steps(flow, publish_disabled, publish_hint)
+    flow.finish()  # not reached after an error: then every step shows, as before
 
 
-def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
+def _steps(flow: StepFlow, publish_disabled: bool, publish_hint: str | None) -> None:
     """The six steps, in order. Each step appears once the one before it is done; all of them stay on the page (so
     nothing typed is forgotten), and _navigation shows one at a time."""
-    with _step(run, 1):
+    with flow.step(1):
         st.subheader("1a · The paper or report (optional)")
         paper_only = _paper_step()
         st.subheader("1b · Your data file")
@@ -139,7 +135,7 @@ def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
         if dictionary:
             st.caption(f"📋 Found a data dictionary on the sheet *{dictionary['sheet']}*: Step 2 checks it and uses it.")
 
-    with _step(run, 2):
+    with flow.step(2):
         st.markdown("Now tell HuMeta what your columns are. For each set of questions, it needs:\n\n"
                     "* **what they measure**, such as *love for ice cream* (researchers call this the *construct*);\n"
                     "* **the survey or tool they came from**: a published one, or one your team wrote (the *instrument*);\n"
@@ -200,10 +196,10 @@ def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
         st.success(f"{len(template['constructs'])} construct(s), {len(template['measures'])} measure(s), "
                    f"{len(template['columns'])} column(s) described. Check the details in Step 4.")
 
-    with _step(run, 3):
+    with flow.step(3):
         study = _study_form(facts, len(people), meta)
 
-    with _step(run, 4):
+    with flow.step(4):
         st.subheader("4a · Groups of columns")
         st.markdown("Columns that belong together, such as the tick boxes of one question or the items of one scale, "
                     "form a **group**: one row below. Give each group a clear **name** (what it measures), a "
@@ -231,7 +227,7 @@ def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
         _same_items(rows, study, lib)
         rows = PD.standardize(rows, study, lib)  # shared names for instrument items and items matched in the catalog
 
-    with _step(run, 5):
+    with flow.step(5):
         issues = PD.problems(rows, study)
         if issues:
             _fix_these(issues, rows)
@@ -273,7 +269,7 @@ def _steps(run: dict, publish_disabled: bool, publish_hint: str | None) -> None:
             st.markdown("\n".join(f"{n}. **{title}.** {body}" for n, (title, body)
                                    in enumerate(PD.next_steps(json.loads(files["humeta.json"])), 1)))
 
-    with _step(run, 6):
+    with flow.step(6):
         if st.session_state.get(K + "example"):  # made-up data never goes to the Library
             st.info("🍦 In the example, nothing can be sent to the Library: look around, and use your own data to send "
                     "something for real.")
@@ -299,93 +295,25 @@ def _field_name(element: str) -> str:
     return FIELD_NAMES.get(last) or last.replace("_", " ").capitalize()
 
 
-STEPS = [  # (title, short name, why it matters, what's needed to go on)
-    ("Your paper and your data file", "Files",
+STEPS = [  # Step(title, short name, why it matters, what's needed to go on)
+    Step("Your paper and your data file", "Files",
      "HuMeta reads your data file, and the paper if there is one, so it can propose a description for every column.",
      "Upload your data file to go on."),
-    ("Describe your measures", "Measures",
+    Step("Describe your measures", "Measures",
      "Here HuMeta learns what your columns mean: the most important step, and usually the longest.",
      "Answer every group's questions (or upload your filled-in template) to go on."),
-    ("About the dataset", "Dataset",
+    Step("About the dataset", "Dataset",
      "What people see first when they find your data: title, authors, and how the data were collected and may be "
      "shared.", ""),
-    ("Check the groups, then every column", "Columns",
+    Step("Check the groups, then every column", "Columns",
      "HuMeta's proposals, for you to check. Anything wrong here ends up in your files, so it's worth a careful look.",
      ""),
-    ("Check and download", "Download", "Your metadata files, ready to share with your data.",
+    Step("Check and download", "Download", "Your metadata files, ready to share with your data.",
      "Fix the list above to go on. (Step 6 is optional.)"),
-    ("Add to the HuMeta Library (optional)", "Library",
+    Step("Add to the HuMeta Library (optional)", "Library",
      "Share what's new (constructs, instruments, answer options) so others can reuse them and studies get linked.",
      ""),
 ]
-
-
-@contextmanager
-def _step(run: dict, n: int):
-    """One step: its own section of the page (key m7_step_<n>, so it can be shown or hidden), a heading, why it
-    matters, and a place at the bottom for Back and Next."""
-    run["reached"] = max(run["reached"], n)
-    title, _, why, _ = STEPS[n - 1]
-    with st.container(key=f"{K}step_{n}"):
-        st.header(f"Step {n} · {title}")
-        if st.session_state.get(K + "example"):  # on every step, not only at the top of the page
-            st.markdown(f":orange-background[🍦 **Example walkthrough** with made-up data: step {n} of {len(STEPS)}.] "
-                        "Nothing here is real or sent anywhere.")
-        st.caption(why)
-        try:
-            yield
-        finally:
-            run["slots"][n] = st.container()
-
-
-def _go(n: int) -> None:
-    st.session_state[K + "step"] = n
-    st.session_state[K + "scroll"] = True
-
-
-def _navigation(top, run: dict) -> None:
-    """Show one step at a time: a progress bar and step buttons at the top, Back and Next at the bottom of each step.
-    Every step stays on the page, hidden, so nothing typed or uploaded is forgotten. You can't go past the first step
-    that isn't done; if an earlier step comes undone, HuMeta takes you back to it."""
-    ss, reached = st.session_state, run["reached"]
-    if not reached:
-        return
-    current = max(1, min(int(ss.get(K + "step", 1)), reached))
-    ss[K + "step"] = current
-    visited = ss.setdefault(K + "visited", set())
-    visited.add(current)
-    title, short = STEPS[current - 1][:2]
-    with top:
-        example = " · 🍦 Example (made-up data)" if ss.get(K + "example") else ""
-        st.progress(current / len(STEPS), text=f"**Step {current} of {len(STEPS)}** · {title}{example}")
-        cols = st.columns(len(STEPS))
-        for n, (_, name, _, _) in enumerate(STEPS, 1):
-            done = n in visited and n < reached and n != current  # seen, and finished enough to go on
-            cols[n - 1].button(("✅ " if done else "") + f"{n}. {name}", key=f"{K}go_{n}",
-                               disabled=n > reached, type="primary" if n == current else "secondary",
-                               use_container_width=True, on_click=_go, args=(n,))
-    for n, slot in run["slots"].items():
-        with slot:
-            st.divider()
-            c1, c2 = st.columns(2)
-            if n > 1:
-                c1.button(f"← Back to Step {n - 1}", key=f"{K}back_{n}", on_click=_go, args=(n - 1,))
-            if n < len(STEPS):
-                if reached > n:
-                    c2.button(f"Next: Step {n + 1} · {STEPS[n][1]} →", key=f"{K}next_{n}", type="primary",
-                              on_click=_go, args=(n + 1,))
-                elif STEPS[n - 1][3]:
-                    c2.caption(STEPS[n - 1][3])
-    hide = [f".st-key-{K}step_{n}" for n in range(1, len(STEPS) + 1) if n != current]
-    hide += [f".st-key-{K}intro"] if current > 1 else []
-    st.html("<style>" + ", ".join(hide) + " {display: none !important;}</style>")
-    counted = ss.setdefault(K + "counted", set())
-    if current not in counted:  # how far people get: anonymous, only when counting is on (oem/usage.py)
-        counted.add(current)
-        usage.count(usage.path(ss.get("app_mode", ""), "example-step" if ss.get(K + "example") else "step",
-                               f"{current}-{short}"), event=True)
-    if ss.pop(K + "scroll", False):
-        scroll_to_top(f".st-key-{K}where")
 
 
 def _fix_these(issues: list[str], rows: list[dict]) -> None:
