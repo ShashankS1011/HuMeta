@@ -204,17 +204,24 @@ def group_question(text: str, labels: list[str]) -> str:
 
 
 def group_summary(rows: list[dict]) -> list[dict]:
-    """The groups of columns (by construct), in file order, with the columns they cover: for the page's group table."""
+    """The groups of columns (by construct), in file order, with the columns they cover: for the page's group table.
+
+    Calculated scores (BuiltSum = River + Plants + ...) are listed apart, in ``scores``: they are calculated from the
+    group's items, not items themselves, so ``columns`` and ``count`` cover the items only."""
     out: dict[str, dict] = {}
     for r in included(rows):
         g = r.get("construct") or ""
         if not g or g == "Standard variable":
             continue
-        entry = out.setdefault(g, {"group": g, "letters": [], "labels": [], "question": r.get("group_question", "")})
-        entry["letters"].append(r["column"])
-        entry["labels"].append(r["label"])
+        entry = out.setdefault(g, {"group": g, "letters": [], "labels": [], "scores": [],
+                                   "question": r.get("group_question", "")})
+        if r.get("measure_kind") == "Score":
+            entry["scores"].append(f"{r['column']} {r['original']}")
+        else:
+            entry["letters"].append(r["column"])
+            entry["labels"].append(r["label"])
     for entry in out.values():
-        entry["columns"] = _ranges(entry["letters"])
+        entry["columns"] = _ranges(entry["letters"]) if entry["letters"] else ""
         entry["count"] = len(entry["letters"])
     return list(out.values())
 

@@ -291,3 +291,5 @@ def test_template_fits_the_copy_with_humeta_names(lib):
     assert by["race_eth_aian"]["standard"] == "race_eth_aian" and by["age_years"]["standard"] == "age_years"
     others = {h: by[h]["construct"] for h in by if h.startswith("other_")}
     assert set(others.values()) <= MT.DEMOGRAPHIC_GROUPS and "Other measures" not in others.values(), others
+    group = next(g for g in P.group_summary(applied) if g["group"] == "Love for ice cream")
+    assert group["count"] == 2 and group["scores"] == [f"{by['lics_total']['column']} lics_total"]  # a score is no item

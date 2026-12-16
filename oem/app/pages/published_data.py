@@ -167,7 +167,9 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     st.markdown("Columns that belong together, such as the answer options to one question or the items of one scale, "
                 "form a **group** (a construct). Each group has a clear **name**, a **one-sentence definition**, and "
                 "the **question** participants were asked; every column in the group gets them. They come from your "
-                "template; change them here if needed.")
+                "template; change them here if needed. Scores calculated from a group's items (a total, a mean, a "
+                "sum of codes) are listed apart, under *Calculated scores*, with the group they are calculated from; "
+                "their formulas are in 4b.")
     moves = st.session_state.setdefault(K + "moves", {})
     moved = PD.move_columns(st.session_state[K + "rows"], moves)
     _repeated_names(moved)
@@ -657,13 +659,14 @@ def _group_table(rows: list[dict]) -> dict[str, dict]:
         return {}
     table = pd.DataFrame([{"Columns": g["columns"], "How many": g["count"],
                            "Examples": ", ".join(g["labels"][:3]) + (" ..." if g["count"] > 3 else ""),
+                           "Calculated scores": ", ".join(g.get("scores", [])),
                            "Group name": (edits.get(g["group"]) or {}).get("name") or g["group"],
                            "Definition (one sentence)": (edits.get(g["group"]) or {}).get("definition", ""),
                            "Question asked": (edits.get(g["group"]) or {}).get("question", g["question"])}
                           for g in groups])
     shape = hashlib.sha1("|".join(f"{g['group']}:{g['columns']}" for g in groups).encode()).hexdigest()[:10]
     edited = st.data_editor(table, key=f"{K}groups_{shape}", hide_index=True, use_container_width=True,
-                            num_rows="fixed", disabled=["Columns", "How many", "Examples"],
+                            num_rows="fixed", disabled=["Columns", "How many", "Examples", "Calculated scores"],
                             column_config={"Group name": st.column_config.TextColumn(width="medium"),
                                            "Definition (one sentence)": st.column_config.TextColumn(width="large"),
                                            "Question asked": st.column_config.TextColumn(width="large")})
