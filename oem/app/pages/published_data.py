@@ -217,7 +217,7 @@ def _steps(flow: StepFlow, publish_disabled: bool, publish_hint: str | None) -> 
         st.markdown(
             "One row per column of your file, with what HuMeta proposes. **Change anything that's wrong**, and untick "
             "*Include* for columns you won't share (names, emails, scratch columns).")
-        with st.expander("❔ What the table's columns mean"):
+        with st.expander("What the table's columns mean", icon=":material/help:"):
             st.markdown("\n".join(f"* **{W.TERMS[k][0]}**: {W.TERMS[k][2]}" for k in (
                 "name", "label", "group", "scale", "item_text", "source", "sensitivity"))
                         + "\n* Rename groups in 4a, and move a column to another group with *Move columns* there.")
