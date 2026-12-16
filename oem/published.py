@@ -866,6 +866,32 @@ def _letters(columns: list[str], most: int = 12) -> str:
     return ", ".join(columns[:most]) + (" …" if len(columns) > most else "")
 
 
+IDENTIFYING_HEADER = re.compile(r"\b(ip ?address|e-?mail|phone|first ?name|last ?name|full ?name|street|zip|postcode|"
+                                r"latitude|longitude|location ?lat|location ?long|student ?(number|no)|recipient)", re.I)
+
+
+def needs_look(r: dict) -> str:
+    """Why a column is worth a person's look before sharing, in a few plain words ('' if HuMeta is confident).
+    Columns left out don't need one."""
+    if not r.get("include"):
+        return ""
+    header = re.sub(r"[_.]+", " ", r.get("original") or "")
+    if r.get("sensitivity") == "direct_identifier" or IDENTIFYING_HEADER.search(header):
+        return "Could identify someone: leave it out?"
+    construct = (r.get("construct") or "").strip()
+    if not construct or construct == "Other measures" or construct.startswith("Checklist or codes"):
+        return "Which group does it belong to?"
+    if r.get("measure_kind") == "Open response" or r.get("kind") == "text":
+        return "Free text: check it can't identify anyone"
+    if not (r.get("label") or "").strip():
+        return "No short label"
+    if r.get("measure_kind") in ("Item", "Rubric criterion") and not (r.get("item_text") or "").strip():
+        return "No question wording"
+    if r.get("kind") == "likert" and not r.get("scale"):
+        return "Answer options missing"
+    return ""
+
+
 def unlabeled(rows: list[dict]) -> list[str]:
     """Included columns with no label (original headers), for a one-click fix."""
     return [r["original"] for r in included(rows) if not (r.get("label") or "").strip()]

@@ -23,3 +23,15 @@ def test_problems_say_where_and_group_columns():
     assert any("**HuMeta doesn't know what 1 column measure** (C)" in i for i in issues), issues
     assert P.unlabeled(rows) == ["QA", "QB", "QC"] and P.ungrouped(rows) == ["QC"]
     assert all(name in P.WHAT_TO_DO for name, _ in P.WHAT_YOU_GET)
+
+
+def test_needs_a_look():
+    base = {"include": True, "original": "LICS_1", "construct": "Love for ice cream", "label": "Loves ice cream",
+            "kind": "likert", "scale": "likert5", "measure_kind": "Item", "item_text": "I look forward to it.",
+            "sensitivity": "none"}
+    assert P.needs_look(base) == ""
+    assert P.needs_look({**base, "original": "IPAddress"}).startswith("Could identify someone")
+    assert P.needs_look({**base, "construct": "Other measures"}) == "Which group does it belong to?"
+    assert P.needs_look({**base, "item_text": ""}) == "No question wording"
+    assert P.needs_look({**base, "kind": "text", "measure_kind": "Open response"}).startswith("Free text")
+    assert P.needs_look({**base, "include": False, "original": "IPAddress"}) == ""
