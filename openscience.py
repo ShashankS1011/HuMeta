@@ -11,6 +11,7 @@ import streamlit as st
 import json
 from oem import feedback
 from oem import usage
+from oem.app import example
 from oem.app.common import (ABOUT, HUMETA_PAGE, PARTS, render_beta_banner, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
 from oem.app.pages import (
     analytics,
@@ -165,14 +166,17 @@ else:
     )
     active_card = next(card for card in value_propositions if card[3] == app_mode)
     render_value_card(active_card)
+    if app_mode != "7. Describe Existing Data":  # Module 7 has its own example
+        example.banner()
 
 st.markdown("---")
 
 # Nothing private is stored by the app, so every module is fully usable without
 # signing in. Sign-in is required only to submit items for public review.
-publish_disabled = not signed_in
+publish_disabled = not signed_in or example.active()  # nothing from the made-up example goes public
 publish_hint = (
-    None if signed_in
+    "Not in the made-up example: stop the example to submit your own work." if example.active()
+    else None if signed_in
     else "Sign in (sidebar) to submit this for maintainer review."
 )
 

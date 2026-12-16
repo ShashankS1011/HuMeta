@@ -1,0 +1,291 @@
+{
+ "format": "humeta-project",
+ "schema_version": 1,
+ "study": {
+  "id": "1ef178ef-cd5c-4095-ab6c-85f7b4b61887",
+  "study_title": "Love for Ice Cream among First-Year College Students (made-up example)",
+  "principal_investigator": "Example, Rosa, Sample, Sam",
+  "institution": "Example University",
+  "funding_source": "",
+  "study_description": "{\"description\": \"No description provided.\", \"metadata\": {\"authors\": [{\"name\": \"Example, Rosa\", \"orcid\": \"\"}, {\"name\": \"Sample, Sam\", \"orcid\": \"\"}], \"study_doi_or_persistent_identifier\": \"\", \"institution\": \"Example University\", \"funding_source\": \"\", \"research_questions_and_aims\": \"How much do first-year students love ice cream? Do students who love it more like more flavors?\", \"subject_keywords\": \"ice cream, made-up example\", \"language\": \"\", \"unit_of_analysis\": \"Individual (person)\", \"sampling_procedure\": \"Non-probability: availability / convenience (including volunteers)\", \"time_method\": \"Cross-sectional (single time point)\", \"study_start_date\": \"\", \"study_end_date\": \"\", \"state_origin\": \"\", \"locale_setting\": \"\", \"participant_populations\": [\"Students / learners\"], \"study_settings\": [], \"grade_level\": [\"Bachelor's or equivalent (ISCED 6)\"], \"undergraduate_level\": [\"Introductory / first-year\"], \"program_type\": [\"Research university\"], \"content_domain\": \"How much students love ice cream, and which flavors they like.\", \"ethics_review_status\": \"Exempt determination\", \"consent_or_authorization\": \"Informed consent\", \"data_sensitivity_and_identifiers\": [], \"planned_data_access\": \"Open (public)\", \"governance_notes\": \"\"}}",
+  "created_at": "2026-12-16T12:58:54Z"
+ },
+ "module2_plan": {
+  "schema_version": 3,
+  "frameworks": [
+   "own_framework"
+  ],
+  "framework_description": "Students who love ice cream more are expected to like more flavors.",
+  "constructs": [
+   {
+    "id": "own:love_for_ice_cream",
+    "label": "Love for ice cream",
+    "framework_id": null,
+    "shared_construct_id": null,
+    "definition": "How much a person enjoys and seeks out ice cream."
+   },
+   {
+    "id": "own:favorite_flavors",
+    "label": "Favorite ice cream flavors",
+    "framework_id": null,
+    "shared_construct_id": null,
+    "definition": "The ice cream flavors a person likes."
+   }
+  ],
+  "measures": [
+   {
+    "construct": "own:love_for_ice_cream",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "lics_1",
+    "label": "LICS item 1",
+    "text": "I look forward to eating ice cream.",
+    "scale_id": "agree5",
+    "target": ""
+   },
+   {
+    "construct": "own:love_for_ice_cream",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "lics_2",
+    "label": "LICS item 2",
+    "text": "Ice cream is one of my favorite foods.",
+    "scale_id": "agree5",
+    "target": ""
+   },
+   {
+    "construct": "own:love_for_ice_cream",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "lics_3",
+    "label": "LICS item 3",
+    "text": "I would go out of my way to get good ice cream.",
+    "scale_id": "agree5",
+    "target": ""
+   },
+   {
+    "construct": "own:love_for_ice_cream",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "lics_4",
+    "label": "LICS item 4",
+    "text": "I could easily live without ice cream.",
+    "scale_id": "agree5",
+    "target": ""
+   },
+   {
+    "construct": "own:love_for_ice_cream",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "lics_5",
+    "label": "LICS item 5",
+    "text": "Eating ice cream makes me happy.",
+    "scale_id": "agree5",
+    "target": ""
+   },
+   {
+    "construct": "own:favorite_flavors",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "flav_vanilla",
+    "label": "Vanilla chosen",
+    "text": "Which flavors do you like? Vanilla",
+    "scale_id": "selected",
+    "target": ""
+   },
+   {
+    "construct": "own:favorite_flavors",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "flav_chocolate",
+    "label": "Chocolate chosen",
+    "text": "Which flavors do you like? Chocolate",
+    "scale_id": "selected",
+    "target": ""
+   },
+   {
+    "construct": "own:favorite_flavors",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "flav_strawberry",
+    "label": "Strawberry chosen",
+    "text": "Which flavors do you like? Strawberry",
+    "scale_id": "selected",
+    "target": ""
+   },
+   {
+    "construct": "own:favorite_flavors",
+    "kind": "question",
+    "instrument_id": null,
+    "version_id": null,
+    "dimension_id": null,
+    "name": "flav_other",
+    "label": "Other chosen",
+    "text": "Which flavors do you like? Other",
+    "scale_id": "selected",
+    "target": ""
+   }
+  ],
+  "relationships": [
+   {
+    "from": "own:love_for_ice_cream",
+    "to": "own:favorite_flavors",
+    "relationship": "predicts",
+    "hypothesis": "Loving ice cream more goes with liking more flavors."
+   }
+  ],
+  "standard_variables": [
+   "participant_id",
+   "age_years"
+  ],
+  "timepoints": [],
+  "external_variables": [],
+  "positions": {},
+  "narrative": "A made-up example: love for ice cream predicts how many flavors a student likes."
+ },
+ "profile_record": {
+  "profile": "humeta",
+  "profile_version": "1.0.0-draft.5",
+  "resource": {
+   "title": "Love for Ice Cream among First-Year College Students (made-up example)",
+   "creators": [
+    {
+     "name": "Example, Rosa",
+     "orcid": null,
+     "affiliation": "Example University"
+    },
+    {
+     "name": "Sample, Sam",
+     "orcid": null,
+     "affiliation": "Example University"
+    }
+   ],
+   "publisher": "STEMEd+ Commons",
+   "publication_year": 2026,
+   "resource_type": "Dataset",
+   "keywords": [
+    "ice cream",
+    "made-up example"
+   ],
+   "funding": [],
+   "related": []
+  },
+  "study": {
+   "fields": [
+    "education"
+   ],
+   "discipline": [],
+   "population": {
+    "participant_roles": [
+     "students"
+    ],
+    "human_participants": "direct",
+    "description": "Twenty pretend first-year students at a pretend university.",
+    "sample_size": 20
+   },
+   "context": {
+    "locale": []
+   },
+   "evidence": {
+    "study_designs": [
+     "cross_sectional"
+    ],
+    "measurement_evidence": [],
+    "data_collection_methods": [
+     "survey"
+    ],
+    "analysis_methods": [
+     "statistical"
+    ]
+   },
+   "design": {
+    "unit_of_analysis": [
+     "individual"
+    ],
+    "sampling_procedure": [
+     "convenience"
+    ],
+    "topic": "How much students love ice cream, and which flavors they like.",
+    "research_questions": "How much do first-year students love ice cream? Do students who love it more like more flavors?",
+    "frameworks": [
+     "own_framework"
+    ],
+    "framework_description": "Students who love ice cream more are expected to like more flavors."
+   },
+   "sources": {
+    "types": [],
+    "rights": null,
+    "description": null,
+    "holdings": null,
+    "time_period": null
+   },
+   "ethics": {
+    "sensitivity_flags": [],
+    "online_data": [],
+    "human_subjects_review": "exempt",
+    "consent": "informed_consent",
+    "consent_for_sharing": "broad_sharing",
+    "identifiability": "deidentified",
+    "access_level": "open",
+    "governance_notes": null
+   },
+   "care": {
+    "indigenous_data": "no",
+    "governance": null,
+    "statement": null,
+    "local_contexts_project": null,
+    "local_contexts_labels": []
+   },
+   "constructs": [
+    {
+     "label": "Love for ice cream",
+     "definition": "How much a person enjoys and seeks out ice cream.",
+     "instrument_id": null,
+     "version_id": null,
+     "dimension_id": null
+    },
+    {
+     "label": "Favorite ice cream flavors",
+     "definition": "The ice cream flavors a person likes.",
+     "instrument_id": null,
+     "version_id": null,
+     "dimension_id": null
+    }
+   ]
+  },
+  "education": {
+   "education_levels": [
+    "bachelors"
+   ],
+   "undergraduate_levels": [
+    "introductory"
+   ],
+   "institution_types": [
+    "research_university"
+   ],
+   "modality": [
+    "in_person"
+   ],
+   "learning_environments": [],
+   "pedagogy": []
+  },
+  "social_science": null,
+  "humanities": null
+ }
+}

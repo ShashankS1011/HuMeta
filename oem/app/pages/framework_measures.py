@@ -28,7 +28,9 @@ from oem import credit, notify
 from oem.app.common import (APP_DIR, render_credit_fields, render_notify_field, notify_token, context_search_terms, current_project,
                             load_published_summaries, open_review_pull_request, public_submission_warning,
                             navigate_to_module, render_project_download, safe_slug)
+from oem.app import example as EX
 from oem.app.profile_form import current_record, library, store_record
+from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
 
 KIND_ORDER = ["theory", "lens", "own", "exploratory"]
 KIND_PREFIX = {"theory": "Theory", "lens": "Lens", "own": "Own", "exploratory": "Exploratory"}
@@ -106,6 +108,23 @@ def _instrument_label(options: dict, m: dict) -> str | None:
 
 # ------------------------------------------------------------------ page
 TABS = ["🧭 Build your plan", "💡 Suggest to the library"]
+STEPS = [
+    Step("Theory or framework (optional)", "Theory",
+         "A theory, if one guides your study, fills in what you study and how the parts relate. No theory? Skip this "
+         "step."),
+    Step("What you study", "What you study",
+         "The ideas your study measures or describes, such as interest, belonging, or love for ice cream. Researchers "
+         "call them constructs. Each gets a one-sentence definition, so others know what you meant."),
+    Step("How you'll measure it (optional)", "Measures",
+         "For each idea, the survey, test, questions, or codes that measure it (researchers say instrument). Skip "
+         "anything you haven't decided yet."),
+    Step("Other things you'll record", "Other variables",
+         "Things most studies record, such as age or gender, with names and answer options that match other studies, "
+         "so data sets can be combined."),
+    Step("How they relate (optional)", "Relationships",
+         "What you expect: which ideas affect which. Draw it on the diagram or fill in a table."),
+    Step("Review and save", "Save", "Check your plan, download its codebook, and save it for Module 3."),
+]
 SUGGESTIONS = {"framework": "A theory or framework", "instrument": "An instrument", "correction": "A correction"}
 
 
@@ -211,416 +230,422 @@ def _plan(lib, publish_disabled: bool, publish_hint: str | None) -> None:
     base = _base(lib)
     v = st.session_state["m2_version"]
     record = current_record()
-    st.caption("**Every step can be skipped.** Do what is easy now and come back to the rest. To save, you need at "
-               "least one construct (Step 2) or one variable (Step 4).")
-    if record is None:
-        st.info("Tip: save your study profile in Module 1 first. This module then suggests variables for your study.")
+    flow = StepFlow("m2_", STEPS, example_key=EX.FLAG)
+    with st.container(key=flow.intro_key):  # shown with Step 1 only
+        EX.offer("m2")
+        st.markdown("Six short steps, **every one optional**: do what's easy now and come back to the rest. You'll "
+                    "say **what your study is about** (the ideas it measures), **how you'll measure each one** (a "
+                    "survey, your own questions, or codes), and **what else you'll record** (such as age). To save, "
+                    "you need at least one idea (Step 2) or one variable (Step 4).")
+        if record is None:
+            st.info("Tip: save your study profile in Module 1 first. This module then suggests variables for your "
+                    "study.")
+        glossary_hint()
+    glossary_sidebar()
 
     plan = P.empty_plan()
     for later in ("standard_variables", "timepoints", "external_variables", "relationships", "positions", "narrative"):
         plan[later] = base.get(later) or plan[later]
     kinds = {fid: f["kind"] for fid, f in lib.frameworks.items()}
 
-    # ------------------------------------------------------------ Step 1
-    st.subheader("Step 1 · Theory or framework (optional)")
-    st.caption("If a theory guides your study, choose it here and it fills in your constructs in Step 2. "
-               "No theory, or not sure? Skip to Step 2.")
-    picker_key = f"m2_frameworks_{v}"
-    if picker_key not in st.session_state:
-        st.session_state[picker_key] = [f for f in base["frameworks"] if f in lib.frameworks]
-    n_theories = sum(1 for fw in lib.frameworks.values() if fw["kind"] in ("theory", "lens"))
-    if st.toggle(f"Browse the theory library ({n_theories} theories and lenses, by field)", key=f"m2_browse_open_{v}"):
-        _browse_frameworks(lib, picker_key, v)
-    plan["frameworks"] = st.multiselect(
-        "Your theory or framework", P.browse_frameworks(lib), key=picker_key, placeholder="None (skip)",
-        format_func=lambda fid: f"{KIND_PREFIX[kinds[fid]]}: {lib.frameworks[fid]['label']}",
-        help="Add theories from the library above, or type a name here. Working from your own framework? Choose "
-             "'My own conceptual framework'.",
-    )
-    for fid in plan["frameworks"]:
-        fw = lib.frameworks[fid]
-        if fw["kind"] in ("theory", "lens"):
-            st.caption(f"**{fw['label']}.** {fw['description']} *{fw.get('citation') or 'Cite the specific work you draw on.'}*"
-                       + (" (Draft: needs expert check.)" if fw.get("status") == "draft" else ""))
-    if plan["frameworks"]:
-        plan["framework_description"] = st.text_area(
-            "How does it guide your study? (optional)", base["framework_description"], key=f"m2_fdesc_{v}",
-            help="Especially useful for your own framework or a lens: describe it and the ideas it brings.")
-    else:
-        plan["framework_description"] = base["framework_description"]
-    st.caption(f"Don't see your theory? Recommend it in the **{TABS[1]}** tab.")
-    related = _related_studies(lib, plan["frameworks"])
-    if related:
-        with st.expander(f"Published studies using the same framework ({len(related)})"):
-            for item in related:
-                st.markdown(f"- **{item.get('study_title', 'Untitled')}**: "
-                            + ", ".join((item.get("study_metadata") or {}).get("selected_theories", [])))
-
-    # ------------------------------------------------------------ Step 2
-    st.subheader("Step 2 · What you want to study (constructs)")
-    st.caption("Constructs are the ideas you measure or describe, such as interest or sense of belonging. "
-               + ("Your theory supplied the ones below: keep those your study addresses. " if plan["frameworks"] else "")
-               + "Pick any from the shared list, which links them to library instruments and to other studies, "
-               "or name your own.")
-    base_by_framework: dict[str, list[str]] = {}
-    for c in base["constructs"]:
-        base_by_framework.setdefault(c.get("framework_id") or "", []).append(c["id"])
-    construct_labels = {c["label"]: cid for cid, c in sorted(lib.constructs.items(), key=lambda kv: kv[1]["label"])}
-    construct_names = {cid: label for label, cid in construct_labels.items()}
-    constructs: list[dict] = []
-    for fid in plan["frameworks"]:
-        available = P.framework_constructs(lib, [fid])
-        if not available:
-            continue
-        by_key = {c["id"]: c for c in available}
-        default = ([k for k in base_by_framework.get(fid, list(by_key)) if k in by_key]
-                   if fid in base["frameworks"] else list(by_key))
-        chosen = st.multiselect(
-            f"From {lib.frameworks[fid]['label']}", list(by_key), default=default,
-            format_func=lambda k, by_key=by_key: by_key[k]["label"] + (
-                f"  ·  shared construct: {construct_names[by_key[k]['shared_construct_id']]}"
-                if by_key[k].get("shared_construct_id") in construct_names else ""),
-            key=f"m2_fc_{fid}_{v}")
-        constructs += [by_key[k] for k in chosen]
-    from_theory = {c.get("shared_construct_id") for c in constructs}
-    shared_options = [cid for cid in construct_names if cid not in from_theory]
-    picked = st.multiselect(
-        "From the shared construct list", shared_options, key=f"m2_shared_{v}", placeholder="Search constructs",
-        default=[c["shared_construct_id"] for c in base["constructs"]
-                 if P.is_shared_list_construct(lib, c) and c["shared_construct_id"] in shared_options],
-        format_func=construct_names.get,
-        help="Choose a construct if it means the same thing as what you want to study. Library instruments for it "
-             "are then suggested in Step 3.")
-    seen = {c["id"] for c in constructs}
-    for sid in picked:
-        c = P.shared_list_construct(lib, sid)
-        if c["id"] not in seen:
-            seen.add(c["id"])
-            constructs.append(c)
-    own_base = [c for c in base["constructs"] if not c.get("framework_id") and not P.is_shared_list_construct(lib, c)]
-    with st.expander(f"Name your own constructs ({len(own_base)})" if own_base else "Name your own constructs (not on the list)",
-                     expanded=bool(own_base)):
-        own_df = st.data_editor(
-            pd.DataFrame([{"Construct": c["label"], "Definition": c.get("definition", ""),
-                           "Shared construct (optional)": construct_names.get(c.get("shared_construct_id"))}
-                          for c in own_base],
-                         columns=["Construct", "Definition", "Shared construct (optional)"]),
-            num_rows="dynamic", use_container_width=True, key=f"m2_own_{v}",
-            column_config={"Shared construct (optional)": st.column_config.SelectboxColumn(
-                "Shared construct (optional)", options=list(construct_labels),
-                help="Choose a shared construct only if it means the same thing as your construct.")},
+    with flow.step(1):
+        st.caption("Choose a theory from the library, or *My own conceptual framework* if you built your own. It fills "
+                   "in Step 2 for you.")
+        picker_key = f"m2_frameworks_{v}"
+        if picker_key not in st.session_state:
+            st.session_state[picker_key] = [f for f in base["frameworks"] if f in lib.frameworks]
+        n_theories = sum(1 for fw in lib.frameworks.values() if fw["kind"] in ("theory", "lens"))
+        if st.toggle(f"Browse the theory library ({n_theories} theories and lenses, by field)", key=f"m2_browse_open_{v}"):
+            _browse_frameworks(lib, picker_key, v)
+        plan["frameworks"] = st.multiselect(
+            "Your theory or framework", P.browse_frameworks(lib), key=picker_key, placeholder="None (skip)",
+            format_func=lambda fid: f"{KIND_PREFIX[kinds[fid]]}: {lib.frameworks[fid]['label']}",
+            help="Add theories from the library above, or type a name here. Working from your own framework? Choose "
+                 "'My own conceptual framework'.",
         )
-    for row in own_df.to_dict(orient="records"):
-        label = _s(row.get("Construct"))
-        if not label:
-            continue
-        key_ = P.construct_key(None, label)
-        if key_ in seen:
-            continue
-        seen.add(key_)
-        constructs.append({"id": key_, "label": label, "framework_id": None,
-                           "shared_construct_id": construct_labels.get(_s(row.get("Shared construct (optional)"))),
-                           "definition": _s(row.get("Definition"))})
-    if any(c.get("shared_construct_id") and c.get("framework_id") for c in constructs):
-        st.caption("Links from a theory's constructs to the shared construct list are provisional until the HuMeta "
-                   "governance committee reviews them.")
-    plan["constructs"] = constructs
-    construct_keys = {c["id"] for c in constructs}
-    construct_display = {_construct_label(lib, c): c["id"] for c in constructs}
-    construct_from_key = {k: label for label, k in construct_display.items()}
-
-    # ------------------------------------------------------------ Step 3
-    st.subheader("Step 3 · Measures (optional)")
-    st.caption(
-        "Add a measure where you have one: a library instrument, your own questions, or codes in a coding scheme. "
-        "**No measure yet, or not sure what fits? Skip it.** Constructs without a measure stay in your plan and "
-        "still go to Module 3; you can add measures later. You decide whether a measure fits your construct."
-    )
-    measures, skipped = [], 0
-    instrument_options = _instrument_options(lib)
-    in_base = {(x.get("construct"), x.get("instrument_id"), x.get("dimension_id")) for x in base["measures"]}
-    candidates = [c for c in P.candidate_measures(lib, constructs)
-                  if (c["construct"], c["instrument_id"], c["dimension_id"]) not in in_base]
-    if candidates:
-        with st.expander(f"Library instruments for your constructs ({len(candidates)})", expanded=not base["measures"]):
-            st.caption("These library instruments are recorded as measuring the shared constructs in your plan. Read "
-                       "what each part was developed to measure and tick the ones that fit. Instrument-to-construct "
-                       "mappings are provisional until the HuMeta governance committee reviews them.")
-            cand_df = st.data_editor(
-                pd.DataFrame([{
-                    "Add": False,
-                    "Your construct": construct_from_key.get(c["construct"]),
-                    "Instrument": lib.instruments[c["instrument_id"]]["name"],
-                    "Part": c["part"],
-                    "Developed to measure": ", ".join(c["measures"]),
-                    "Mapping status": P.MAPPING_STATUS[c["mapping_status"]].split(" (")[0],
-                } for c in candidates]),
-                disabled=["Your construct", "Instrument", "Part", "Developed to measure", "Mapping status"],
-                hide_index=True, use_container_width=True, key=f"m2_candidates_{v}",
-                column_config={"Add": st.column_config.CheckboxColumn("Add", help="Add this measure for your construct")},
-            )
-            picked_measures = [P.as_measure(c) for c, row in zip(candidates, cand_df.to_dict(orient="records"))
-                               if row.get("Add") is True]
-    else:
-        picked_measures = []
-        if constructs and not any(c.get("shared_construct_id") for c in constructs):
-            st.caption("Library instruments are suggested for constructs from the shared list (Step 2).")
-    search_picks, new_constructs = _search_library(lib, constructs, construct_display, construct_from_key, v)
-    scale_labels = {s.label: sid for sid, s in lib.scales.items()}
-    scale_names = {sid: label for label, sid in scale_labels.items()}
-    kind_labels = {label: kind for kind, label in P.MEASURE_KINDS.items() if kind != "published"}
-    published_base = [m for m in base["measures"] if m.get("kind") == "published"]
-    n_table = len(base["measures"]) - len(published_base)
-    with st.expander(f"Your measures ({n_table})" if n_table
-                     else "Add a measure yourself (your own questions, codes, or another instrument)",
-                     expanded=bool(n_table)):
-        measures_df = st.data_editor(
-            pd.DataFrame([{
-                "Construct": construct_from_key.get(m.get("construct")),
-                "Type": P.MEASURE_KINDS.get(m.get("kind")),
-                "Library instrument": _instrument_label(instrument_options, m) if m.get("kind") == "instrument" else None,
-                "Question, or code definition": m.get("text") or "",
-                "Label (code name or item label)": m.get("label") or "",
-                "Response scale": scale_names.get(m.get("scale_id")),
-                "Target (optional)": m.get("target") or "",
-                "Variable name (optional)": m.get("name") or "",
-            } for m in base["measures"] if m.get("kind") != "published"],
-                columns=["Construct", "Type", "Library instrument", "Question, or code definition",
-                                                   "Label (code name or item label)", "Response scale", "Target (optional)",
-                                                   "Variable name (optional)"]),
-            num_rows="dynamic", use_container_width=True, key=f"m2_measures_{v}",
-            column_config={
-                "Construct": st.column_config.SelectboxColumn("Construct", options=list(construct_display)),
-                "Type": st.column_config.SelectboxColumn("Type", options=list(kind_labels)),
-                "Library instrument": st.column_config.SelectboxColumn("Library instrument", options=list(instrument_options)),
-                "Response scale": st.column_config.SelectboxColumn("Response scale", options=list(scale_labels)),
-                "Target (optional)": st.column_config.TextColumn(
-                    "Target (optional)", help="What the measure is about, in a word or two: e.g. Vote, Recycling, "
-                    "Physics. Added to the metadata code so studies with the same target can be found."),
-            },
-        )
-    for row in measures_df.to_dict(orient="records"):
-        construct_id = construct_display.get(_s(row.get("Construct")))
-        kind = kind_labels.get(_s(row.get("Type")))
-        iid, vid, did = instrument_options.get(_s(row.get("Library instrument")), (None, None, None))
-        text, label = _s(row.get("Question, or code definition")), _s(row.get("Label (code name or item label)"))
-        if not any(_s(x) for x in row.values()):
-            continue
-        # Unfinished rows are left out rather than blocking the save.
-        if not construct_id or not kind or (kind == "instrument" and not iid) or (kind != "instrument" and not (text or label)):
-            skipped += 1
-            continue
-        measures.append({"construct": construct_id, "kind": kind, "instrument_id": iid if kind == "instrument" else None,
-                         "version_id": vid if kind == "instrument" else None,
-                         "dimension_id": did if kind == "instrument" else None,
-                         "name": _s(row.get("Variable name (optional)")), "label": label, "text": text,
-                         "scale_id": scale_labels.get(_s(row.get("Response scale"))),
-                         "target": _s(row.get("Target (optional)"))})
-    measures += _published_instruments(published_base, construct_display, construct_from_key, constructs, v)
-    skipped += st.session_state.pop("m2_published_skipped", 0)
-    if skipped:
-        st.caption(f"{skipped} unfinished row(s) are left out of the plan until they have a construct and a measure: "
-                   "a library instrument, a question, or a published instrument's name with its first author and "
-                   "year or DOI.")
-    plan["measures"] = measures
-    picked_measures = picked_measures + search_picks
-    if picked_measures and st.button(f"Add {len(picked_measures)} selected instrument(s)", key=f"m2_add_lib_{v}",
-                                     type="primary"):
-        _rebase({**plan, "constructs": plan["constructs"] + new_constructs,
-                 "measures": measures + picked_measures, "standard_variables": base["standard_variables"],
-                 "timepoints": base["timepoints"], "relationships": base["relationships"],
-                 "narrative": base.get("narrative", "")})
-    unmeasured = [c["label"] for c in constructs if c["id"] not in {m["construct"] for m in measures}]
-    if unmeasured and measures:
-        st.caption("No measure yet (fine to leave for later): " + ", ".join(unmeasured))
-    used = {m["instrument_id"] for m in measures if m["kind"] == "instrument" and m["instrument_id"]}
-    if used:
-        with st.expander("About the library instruments in your plan"):
-            for iid in sorted(used):
-                inst = lib.instruments[iid]
-                access = inst.get("access", {})
-                text_ok = "Item text is in the library" if lib.item_text_allowed(iid) and any(
-                    key[0] == iid for key in lib.item_files) else "Item text is not stored here; get it from the source"
-                cite = (inst.get("original_citation") or {}).get("text") or ""
-                status = P.MAPPING_STATUS[P.mapping_status(inst)]
-                st.markdown(f"**{inst['name']}**. {text_ok}. Access: {access.get('terms_summary', access.get('access_type', ''))} "
-                            f"{cite} *Construct mapping: {status}.* "
-                            f"[Library page]({library_page_url('instruments', iid)})")
-                prof = EV.profile(lib, iid)
-                st.caption("Evidence profile: " + EV.summary_line(prof)
-                           + (". " + " ".join(prof.flags) if prof.flags else ""))
-
-    # ------------------------------------------------------------ Step 4
-    st.subheader("Step 4 · Other variables to collect")
-    suggested = P.suggest_variables(lib, record)
-    st.caption("Demographic and other standard variables, with shared names and codes so they match across studies. "
-               "Tick the ones you will collect" + (", starting with those suggested from your study profile (Module 1)."
-                                                   if suggested else "."))
-    order = list(suggested) + [n for n in lib.standard_variables if n not in suggested]
-    chosen_std = set()
-    cols = st.columns(2)
-    for i, name in enumerate(order):
-        sv = lib.standard_variables[name]
-        with cols[i % 2]:
-            if st.checkbox(sv["label"] + ("  ·  suggested" if name in suggested else ""),
-                           value=name in base["standard_variables"], key=f"m2_std_{name}_{v}", help=sv.get("notes")):
-                chosen_std.add(name)
-            if name in suggested:
-                st.caption(suggested[name])
-            links = [f"[ICPSR: {sv['icpsr_term']['term']}]({sv['icpsr_term']['url']})" if sv.get("icpsr_term") else "",
-                     f"[US CIP codes (NCES)]({sv['code_list']['url']})" if sv.get("code_list") else ""]
-            if any(links):
-                st.caption("Wording and codes: " + " · ".join(x for x in links if x))
-    plan["standard_variables"] = [n for n in lib.standard_variables if n in chosen_std]
-    plan["external_variables"] = _icpsr_variables(base, v)
-    suggested_tp = P.suggest_timepoints(record)
-    plan["timepoints"] = st.multiselect(
-        "Do you measure more than once? Timepoints (optional)", list(P.naming.TIMEPOINT_SUFFIXES),
-        default=base["timepoints"], key=f"m2_tp_{v}", placeholder="Once only (skip)",
-        help="Each measured variable is repeated with this suffix, e.g. _pre and _post.")
-    if suggested_tp and not plan["timepoints"] and measures:
-        c1, c2 = st.columns([3, 1])
-        c1.caption(f"Your study design suggests measuring at: {', '.join(suggested_tp)}.")
-        if c2.button("Use these", key=f"m2_use_tp_{v}"):
-            _rebase({**plan, "timepoints": suggested_tp, "relationships": base["relationships"],
-                     "narrative": base.get("narrative", "")})
-
-    # ------------------------------------------------------------ Step 5
-    st.subheader("Step 5 · How your constructs relate (optional)")
-    narrative_base = base.get("narrative", "")
-    if len(constructs) < 2:
-        st.caption("With two or more constructs you can show how they relate. Add one below, or skip this step.")
-        plan["relationships"] = [r for r in base["relationships"] if r["from"] in construct_keys and r["to"] in construct_keys]
-        plan["positions"] = {k: xy for k, xy in (base.get("positions") or {}).items() if k in construct_keys}
-        plan["narrative"] = narrative_base
-    else:
+        for fid in plan["frameworks"]:
+            fw = lib.frameworks[fid]
+            if fw["kind"] in ("theory", "lens"):
+                st.caption(f"**{fw['label']}.** {fw['description']} *{fw.get('citation') or 'Cite the specific work you draw on.'}*"
+                           + (" (Draft: needs expert check.)" if fw.get("status") == "draft" else ""))
         if plan["frameworks"]:
-            st.caption("The relationships your theory expects are already filled in.")
-        st.info(
-            "**You can change the relationships in two ways. Use either one; they stay in sync.**\n\n"
-            "**1. On the diagram:** **drag a box** to move it. **To add a relationship**, drag from the right edge "
-            "of one box to the left edge of another. **To remove one**, right-click its arrow and choose "
-            "**Delete Edge**. A two-headed arrow means each construct influences the other.\n\n"
-            "**2. In the table** (*Edit relationships as a table*, below the diagram): add, change, or delete rows, "
-            "and describe each relationship and your hypothesis.")
-        diagram_area = st.container()  # drawn after the table, so table edits show at once
-        with st.expander("Edit relationships as a table"):
-            rel_df = st.data_editor(
-                pd.DataFrame([{"From": construct_from_key.get(r["from"]), "To": construct_from_key.get(r["to"]),
-                               "Relationship": r.get("relationship", ""), "Hypothesis or rationale": r.get("hypothesis", "")}
-                              for r in base["relationships"] if r["from"] in construct_keys and r["to"] in construct_keys],
-                             columns=["From", "To", "Relationship", "Hypothesis or rationale"]),
-                num_rows="dynamic", use_container_width=True, key=f"m2_rel_{v}",
-                column_config={"From": st.column_config.SelectboxColumn("From", options=list(construct_display)),
-                               "To": st.column_config.SelectboxColumn("To", options=list(construct_display))},
+            plan["framework_description"] = st.text_area(
+                "How does it guide your study? (optional)", base["framework_description"], key=f"m2_fdesc_{v}",
+                help="Especially useful for your own framework or a lens: describe it and the ideas it brings.")
+        else:
+            plan["framework_description"] = base["framework_description"]
+        st.caption(f"Don't see your theory? Recommend it in the **{TABS[1]}** tab.")
+        related = _related_studies(lib, plan["frameworks"])
+        if related:
+            with st.expander(f"Published studies using the same framework ({len(related)})"):
+                for item in related:
+                    st.markdown(f"- **{item.get('study_title', 'Untitled')}**: "
+                                + ", ".join((item.get("study_metadata") or {}).get("selected_theories", [])))
+
+    with flow.step(2):
+        st.caption(("Your theory supplied the ideas below: keep those your study addresses. " if plan["frameworks"] else "")
+                   + "Pick ideas from the **shared list** (it links your study to library instruments and to other "
+                   "studies of the same idea), or **name your own**.")
+        base_by_framework: dict[str, list[str]] = {}
+        for c in base["constructs"]:
+            base_by_framework.setdefault(c.get("framework_id") or "", []).append(c["id"])
+        construct_labels = {c["label"]: cid for cid, c in sorted(lib.constructs.items(), key=lambda kv: kv[1]["label"])}
+        construct_names = {cid: label for label, cid in construct_labels.items()}
+        constructs: list[dict] = []
+        for fid in plan["frameworks"]:
+            available = P.framework_constructs(lib, [fid])
+            if not available:
+                continue
+            by_key = {c["id"]: c for c in available}
+            default = ([k for k in base_by_framework.get(fid, list(by_key)) if k in by_key]
+                       if fid in base["frameworks"] else list(by_key))
+            chosen = st.multiselect(
+                f"From {lib.frameworks[fid]['label']}", list(by_key), default=default,
+                format_func=lambda k, by_key=by_key: by_key[k]["label"] + (
+                    f"  ·  shared construct: {construct_names[by_key[k]['shared_construct_id']]}"
+                    if by_key[k].get("shared_construct_id") in construct_names else ""),
+                key=f"m2_fc_{fid}_{v}")
+            constructs += [by_key[k] for k in chosen]
+        from_theory = {c.get("shared_construct_id") for c in constructs}
+        shared_options = [cid for cid in construct_names if cid not in from_theory]
+        picked = st.multiselect(
+            "From the shared list of ideas (constructs)", shared_options, key=f"m2_shared_{v}",
+            placeholder="Search, e.g. belonging, interest, self-efficacy",
+            default=[c["shared_construct_id"] for c in base["constructs"]
+                     if P.is_shared_list_construct(lib, c) and c["shared_construct_id"] in shared_options],
+            format_func=construct_names.get,
+            help="Choose a construct if it means the same thing as what you want to study. Library instruments for it "
+                 "are then suggested in Step 3.")
+        seen = {c["id"] for c in constructs}
+        for sid in picked:
+            c = P.shared_list_construct(lib, sid)
+            if c["id"] not in seen:
+                seen.add(c["id"])
+                constructs.append(c)
+        own_base = [c for c in base["constructs"] if not c.get("framework_id") and not P.is_shared_list_construct(lib, c)]
+        with st.expander(f"Your own ideas ({len(own_base)})" if own_base else "Name your own ideas (not on the list)",
+                         expanded=bool(own_base)):
+            own_df = st.data_editor(
+                pd.DataFrame([{"Construct": c["label"], "Definition": c.get("definition", ""),
+                               "Shared construct (optional)": construct_names.get(c.get("shared_construct_id"))}
+                              for c in own_base],
+                             columns=["Construct", "Definition", "Shared construct (optional)"]),
+                num_rows="dynamic", use_container_width=True, key=f"m2_own_{v}",
+                column_config={"Shared construct (optional)": st.column_config.SelectboxColumn(
+                    "Shared construct (optional)", options=list(construct_labels),
+                    help="Choose a shared construct only if it means the same thing as your construct.")},
             )
-        plan["relationships"] = [
-            {"from": construct_display[_s(r.get("From"))], "to": construct_display[_s(r.get("To"))],
-             "relationship": _s(r.get("Relationship")), "hypothesis": _s(r.get("Hypothesis or rationale"))}
-            for r in rel_df.to_dict(orient="records")
-            if _s(r.get("From")) in construct_display and _s(r.get("To")) in construct_display]
-        missing = P.missing_theory_relationships(lib, plan, {c["id"] for c in base["constructs"]})
-        if missing["new"]:
-            # A construct was just added (e.g. a theory was chosen): include its expected relationships.
-            _rebase({**plan, "relationships": plan["relationships"] + missing["new"], "narrative": narrative_base})
-        positions = {**P.default_positions(plan),
-                     **{k: xy for k, xy in (base.get("positions") or {}).items() if k in construct_keys}}
-        with diagram_area:
-            drawn = _diagram_editor(plan, positions, construct_from_key, v)
-            if drawn is None:  # the interactive diagram is not available: show the picture
-                plan["positions"] = positions
-                st.graphviz_chart(P.diagram_dot(lib, plan), use_container_width=True)
-            else:
-                edges, plan["positions"] = drawn
-                if set(edges) != {(r["from"], r["to"]) for r in plan["relationships"]}:
-                    # Arrows drawn or deleted on the diagram: update the relationships (and the table).
-                    _rebase({**plan, "relationships": P.relationships_from_edges(plan["relationships"], edges),
-                             "narrative": narrative_base})
-            if missing["removed"] and st.button(f"Restore the theory's {len(missing['removed'])} removed relationship(s)",
-                                                key=f"m2_paths_{v}"):
-                _rebase({**plan, "relationships": plan["relationships"] + missing["removed"], "narrative": narrative_base})
-        with st.expander("Conceptual framework narrative (optional)", expanded=bool(narrative_base)):
-            plan["narrative"] = st.text_area("Conceptual framework narrative", narrative_base,
-                                             key=f"m2_narrative_{v}", label_visibility="collapsed",
-                                             placeholder="A few sentences on how your constructs relate and why.")
-    _add_construct_here(lib, plan, construct_labels, construct_names, v, narrative_base)
+        for row in own_df.to_dict(orient="records"):
+            label = _s(row.get("Construct"))
+            if not label:
+                continue
+            key_ = P.construct_key(None, label)
+            if key_ in seen:
+                continue
+            seen.add(key_)
+            constructs.append({"id": key_, "label": label, "framework_id": None,
+                               "shared_construct_id": construct_labels.get(_s(row.get("Shared construct (optional)"))),
+                               "definition": _s(row.get("Definition"))})
+        if any(c.get("shared_construct_id") and c.get("framework_id") for c in constructs):
+            st.caption("Links from a theory's constructs to the shared construct list are provisional until the HuMeta "
+                       "governance committee reviews them.")
+        plan["constructs"] = constructs
+        construct_keys = {c["id"] for c in constructs}
+        construct_display = {_construct_label(lib, c): c["id"] for c in constructs}
+        construct_from_key = {k: label for label, k in construct_display.items()}
 
-    # ------------------------------------------------------------ Step 6
-    st.subheader("Step 6 · Review, save, and continue")
-    issues = P.problems(lib, plan)
-    for issue in issues:
-        st.error(issue)
-    empty = not plan["constructs"] and not plan["standard_variables"] and not plan["external_variables"]
-    measured = len({m["construct"] for m in measures})
-    st.markdown(f"**Your plan:** {len(constructs)} construct(s), {measured} with a measure; "
-                f"{len(plan['standard_variables']) + len(plan['external_variables'])} other variable(s)"
-                + (f"; timepoints {', '.join(plan['timepoints'])}" if plan["timepoints"] else "") + ".")
-    book = None
-    if not issues and (plan["constructs"] or plan["standard_variables"] or plan["external_variables"]):
-        book = P.build_codebook(lib, plan)
-        if plan["measures"]:
-            with st.expander("Alignment: construct → measure → variables"):
-                st.dataframe(pd.DataFrame(P.alignment(lib, plan)), use_container_width=True, hide_index=True)
-        with st.expander(f"Codebook: {len(book)} variables"
-                         + (f", {len(book.constructs)} construct(s) without a measure yet" if book.constructs else "")):
-            st.caption("**metadata_code** is the same in every study that uses the same construct, measure, item, "
-                       "and target (Construct_Measure_Item_Target), so studies can be matched at each level. "
-                       "**name** is the column name in your data file.")
-            st.dataframe(pd.DataFrame(book.to_rows())[["name", "metadata_code", "code_level", "label", "data_type",
-                                                       "values", "question", "construct_ids", "notes"]],
-                         use_container_width=True, hide_index=True)
-        manifest = P.manifest(lib, plan)
-        st.session_state["module2_variable_manifest"] = manifest
-        st.download_button("Download codebook (CSV)", book.to_csv().encode("utf-8"), file_name="codebook.csv",
-                           mime="text/csv", key="m2_dl_cb_csv")
-        with st.expander("More downloads"):
-            d1, d2, d3 = st.columns(3)
-            d1.download_button("Codebook (JSON)", book.to_json().encode("utf-8"), file_name="codebook.json",
-                               mime="application/json", key="m2_dl_cb_json", use_container_width=True)
-            d2.download_button("Variable matrix for Module 5 (CSV)", pd.DataFrame(manifest).to_csv(index=False).encode("utf-8"),
-                               file_name="variable_matrix.csv", mime="text/csv", key="m2_dl_manifest", use_container_width=True)
-            d3.download_button("Diagram (Graphviz DOT)", P.diagram_dot(lib, plan).encode("utf-8"),
-                               file_name="framework_diagram.dot", mime="text/vnd.graphviz", key="m2_dl_dot",
-                               use_container_width=True)
-    st.caption("**Saving moves your work into Module 3:** your framework and constructs are added to your study "
-               "profile, and your variables are used in Module 3's DDI export. You can come back and add more later.")
-    dois = P.published_dois(plan)
-    add_dois = False
-    if dois and record is not None:
-        new = [d for d in dois if d["doi"].lower() not in {(r.get("identifier") or "").lower()
-                                                            for r in record["resource"].get("related") or []}]
-        if new:
-            add_dois = st.checkbox(
-                f"Also list the published instrument(s) you use in your study profile ({len(new)}): "
-                + "; ".join(f"{d['name']} (doi:{d['doi']})" for d in new),
-                value=True, key=f"m2_add_dois_{v}",
-                help="Adds each DOI to the study profile's related works (cited by the study), so your study "
-                     "record and its DataCite metadata name the instrument even though it is not in the library.")
-    if st.button("Save variable plan and continue", type="primary", disabled=bool(issues) or empty, key="m2_save"):
-        project = current_project()
-        project["module2_plan"] = plan
-        st.session_state["project"] = project
-        st.session_state["m2_marker"] = _project_plan_marker(project)
-        added = 0
-        if record is not None:
-            record["study"]["design"]["frameworks"] = list(plan["frameworks"])
-            if plan["framework_description"].strip():
-                record["study"]["design"]["framework_description"] = plan["framework_description"].strip()
-            record["study"]["constructs"], added = P.merge_profile_constructs(record["study"].get("constructs"), plan)
-            if add_dois:
-                record["resource"]["related"], dois_added = P.merge_related_dois(record["resource"].get("related"), plan)
-                st.session_state["m2_saved_dois"] = dois_added
-            store_record(record, reset_widgets=True)
-        st.session_state["m2_saved"] = added
-        _rebase(plan)
-    if empty:
-        st.caption("Add at least one construct (Step 2) or variable (Step 4) to save.")
-    elif issues:
-        st.caption("Fix the items listed above to save.")
-    _next_step(lib)
+    with flow.step(3):
+        st.caption(
+            "Three ways to add a measure: **pick one from the library**, **add your own** questions or codes, or "
+            "name **a published one that isn't in the library**. Ideas without a measure stay in your plan; you can "
+            "add measures later. You decide whether a measure fits."
+        )
+        measures, skipped = [], 0
+        instrument_options = _instrument_options(lib)
+        in_base = {(x.get("construct"), x.get("instrument_id"), x.get("dimension_id")) for x in base["measures"]}
+        candidates = [c for c in P.candidate_measures(lib, constructs)
+                      if (c["construct"], c["instrument_id"], c["dimension_id"]) not in in_base]
+        if candidates:
+            with st.expander(f"Library instruments for your constructs ({len(candidates)})", expanded=not base["measures"]):
+                st.caption("These library instruments are recorded as measuring the shared constructs in your plan. Read "
+                           "what each part was developed to measure and tick the ones that fit. Instrument-to-construct "
+                           "mappings are provisional until the HuMeta governance committee reviews them.")
+                cand_df = st.data_editor(
+                    pd.DataFrame([{
+                        "Add": False,
+                        "Your construct": construct_from_key.get(c["construct"]),
+                        "Instrument": lib.instruments[c["instrument_id"]]["name"],
+                        "Part": c["part"],
+                        "Developed to measure": ", ".join(c["measures"]),
+                        "Mapping status": P.MAPPING_STATUS[c["mapping_status"]].split(" (")[0],
+                    } for c in candidates]),
+                    disabled=["Your construct", "Instrument", "Part", "Developed to measure", "Mapping status"],
+                    hide_index=True, use_container_width=True, key=f"m2_candidates_{v}",
+                    column_config={"Add": st.column_config.CheckboxColumn("Add", help="Add this measure for your construct")},
+                )
+                picked_measures = [P.as_measure(c) for c, row in zip(candidates, cand_df.to_dict(orient="records"))
+                                   if row.get("Add") is True]
+        else:
+            picked_measures = []
+            if constructs and not any(c.get("shared_construct_id") for c in constructs):
+                st.caption("Library instruments are suggested for constructs from the shared list (Step 2).")
+        search_picks, new_constructs = _search_library(lib, constructs, construct_display, construct_from_key, v)
+        scale_labels = {s.label: sid for sid, s in lib.scales.items()}
+        scale_names = {sid: label for label, sid in scale_labels.items()}
+        kind_labels = {label: kind for kind, label in P.MEASURE_KINDS.items() if kind != "published"}
+        published_base = [m for m in base["measures"] if m.get("kind") == "published"]
+        n_table = len(base["measures"]) - len(published_base)
+        with st.expander(f"Your measures ({n_table})" if n_table
+                         else "Add a measure yourself (your own questions, codes, or another instrument)",
+                         expanded=bool(n_table)):
+            measures_df = st.data_editor(
+                pd.DataFrame([{
+                    "Construct": construct_from_key.get(m.get("construct")),
+                    "Type": P.MEASURE_KINDS.get(m.get("kind")),
+                    "Library instrument": _instrument_label(instrument_options, m) if m.get("kind") == "instrument" else None,
+                    "Question, or code definition": m.get("text") or "",
+                    "Label (code name or item label)": m.get("label") or "",
+                    "Response scale": scale_names.get(m.get("scale_id")),
+                    "Target (optional)": m.get("target") or "",
+                    "Variable name (optional)": m.get("name") or "",
+                } for m in base["measures"] if m.get("kind") != "published"],
+                    columns=["Construct", "Type", "Library instrument", "Question, or code definition",
+                                                       "Label (code name or item label)", "Response scale", "Target (optional)",
+                                                       "Variable name (optional)"]),
+                num_rows="dynamic", use_container_width=True, key=f"m2_measures_{v}",
+                column_config={
+                    "Construct": st.column_config.SelectboxColumn("Construct", options=list(construct_display)),
+                    "Type": st.column_config.SelectboxColumn("Type", options=list(kind_labels)),
+                    "Library instrument": st.column_config.SelectboxColumn("Library instrument", options=list(instrument_options)),
+                    "Response scale": st.column_config.SelectboxColumn("Response scale", options=list(scale_labels)),
+                    "Target (optional)": st.column_config.TextColumn(
+                        "Target (optional)", help="What the measure is about, in a word or two: e.g. Vote, Recycling, "
+                        "Physics. Added to the metadata code so studies with the same target can be found."),
+                },
+            )
+        for row in measures_df.to_dict(orient="records"):
+            construct_id = construct_display.get(_s(row.get("Construct")))
+            kind = kind_labels.get(_s(row.get("Type")))
+            iid, vid, did = instrument_options.get(_s(row.get("Library instrument")), (None, None, None))
+            text, label = _s(row.get("Question, or code definition")), _s(row.get("Label (code name or item label)"))
+            if not any(_s(x) for x in row.values()):
+                continue
+            # Unfinished rows are left out rather than blocking the save.
+            if not construct_id or not kind or (kind == "instrument" and not iid) or (kind != "instrument" and not (text or label)):
+                skipped += 1
+                continue
+            measures.append({"construct": construct_id, "kind": kind, "instrument_id": iid if kind == "instrument" else None,
+                             "version_id": vid if kind == "instrument" else None,
+                             "dimension_id": did if kind == "instrument" else None,
+                             "name": _s(row.get("Variable name (optional)")), "label": label, "text": text,
+                             "scale_id": scale_labels.get(_s(row.get("Response scale"))),
+                             "target": _s(row.get("Target (optional)"))})
+        measures += _published_instruments(published_base, construct_display, construct_from_key, constructs, v)
+        skipped += st.session_state.pop("m2_published_skipped", 0)
+        if skipped:
+            st.caption(f"{skipped} unfinished row(s) are left out of the plan until they have a construct and a measure: "
+                       "a library instrument, a question, or a published instrument's name with its first author and "
+                       "year or DOI.")
+        plan["measures"] = measures
+        picked_measures = picked_measures + search_picks
+        if picked_measures and st.button(f"Add {len(picked_measures)} selected instrument(s)", key=f"m2_add_lib_{v}",
+                                         type="primary"):
+            _rebase({**plan, "constructs": plan["constructs"] + new_constructs,
+                     "measures": measures + picked_measures, "standard_variables": base["standard_variables"],
+                     "timepoints": base["timepoints"], "relationships": base["relationships"],
+                     "narrative": base.get("narrative", "")})
+        unmeasured = [c["label"] for c in constructs if c["id"] not in {m["construct"] for m in measures}]
+        if unmeasured and measures:
+            st.caption("No measure yet (fine to leave for later): " + ", ".join(unmeasured))
+        used = {m["instrument_id"] for m in measures if m["kind"] == "instrument" and m["instrument_id"]}
+        if used:
+            with st.expander("About the library instruments in your plan"):
+                for iid in sorted(used):
+                    inst = lib.instruments[iid]
+                    access = inst.get("access", {})
+                    text_ok = "Item text is in the library" if lib.item_text_allowed(iid) and any(
+                        key[0] == iid for key in lib.item_files) else "Item text is not stored here; get it from the source"
+                    cite = (inst.get("original_citation") or {}).get("text") or ""
+                    status = P.MAPPING_STATUS[P.mapping_status(inst)]
+                    st.markdown(f"**{inst['name']}**. {text_ok}. Access: {access.get('terms_summary', access.get('access_type', ''))} "
+                                f"{cite} *Construct mapping: {status}.* "
+                                f"[Library page]({library_page_url('instruments', iid)})")
+                    prof = EV.profile(lib, iid)
+                    st.caption("Evidence profile: " + EV.summary_line(prof)
+                               + (". " + " ".join(prof.flags) if prof.flags else ""))
 
-    st.session_state["m2_pending"] = plan
-    _share(lib, plan, book, publish_disabled, publish_hint)
+    with flow.step(4):
+        suggested = P.suggest_variables(lib, record)
+        st.caption("Demographic and other standard variables, with shared names and codes so they match across studies. "
+                   "Tick the ones you will collect" + (", starting with those suggested from your study profile (Module 1)."
+                                                       if suggested else "."))
+        order = list(suggested) + [n for n in lib.standard_variables if n not in suggested]
+        chosen_std = set()
+        cols = st.columns(2)
+        for i, name in enumerate(order):
+            sv = lib.standard_variables[name]
+            with cols[i % 2]:
+                if st.checkbox(sv["label"] + ("  ·  suggested" if name in suggested else ""),
+                               value=name in base["standard_variables"], key=f"m2_std_{name}_{v}", help=sv.get("notes")):
+                    chosen_std.add(name)
+                if name in suggested:
+                    st.caption(suggested[name])
+                links = [f"[ICPSR: {sv['icpsr_term']['term']}]({sv['icpsr_term']['url']})" if sv.get("icpsr_term") else "",
+                         f"[US CIP codes (NCES)]({sv['code_list']['url']})" if sv.get("code_list") else ""]
+                if any(links):
+                    st.caption("Wording and codes: " + " · ".join(x for x in links if x))
+        plan["standard_variables"] = [n for n in lib.standard_variables if n in chosen_std]
+        plan["external_variables"] = _icpsr_variables(base, v)
+        suggested_tp = P.suggest_timepoints(record)
+        plan["timepoints"] = st.multiselect(
+            "Do you measure more than once? Timepoints (optional)", list(P.naming.TIMEPOINT_SUFFIXES),
+            default=base["timepoints"], key=f"m2_tp_{v}", placeholder="Once only (skip)",
+            help="Each measured variable is repeated with this suffix, e.g. _pre and _post.")
+        if suggested_tp and not plan["timepoints"] and measures:
+            c1, c2 = st.columns([3, 1])
+            c1.caption(f"Your study design suggests measuring at: {', '.join(suggested_tp)}.")
+            if c2.button("Use these", key=f"m2_use_tp_{v}"):
+                _rebase({**plan, "timepoints": suggested_tp, "relationships": base["relationships"],
+                         "narrative": base.get("narrative", "")})
+
+    with flow.step(5):
+        narrative_base = base.get("narrative", "")
+        if len(constructs) < 2:
+            st.caption("With two or more constructs you can show how they relate. Add one below, or skip this step.")
+            plan["relationships"] = [r for r in base["relationships"] if r["from"] in construct_keys and r["to"] in construct_keys]
+            plan["positions"] = {k: xy for k, xy in (base.get("positions") or {}).items() if k in construct_keys}
+            plan["narrative"] = narrative_base
+        else:
+            if plan["frameworks"]:
+                st.caption("The relationships your theory expects are already filled in.")
+            st.info(
+                "**You can change the relationships in two ways. Use either one; they stay in sync.**\n\n"
+                "**1. On the diagram:** **drag a box** to move it. **To add a relationship**, drag from the right edge "
+                "of one box to the left edge of another. **To remove one**, right-click its arrow and choose "
+                "**Delete Edge**. A two-headed arrow means each construct influences the other.\n\n"
+                "**2. In the table** (*Edit relationships as a table*, below the diagram): add, change, or delete rows, "
+                "and describe each relationship and your hypothesis.")
+            diagram_area = st.container()  # drawn after the table, so table edits show at once
+            with st.expander("Edit relationships as a table"):
+                rel_df = st.data_editor(
+                    pd.DataFrame([{"From": construct_from_key.get(r["from"]), "To": construct_from_key.get(r["to"]),
+                                   "Relationship": r.get("relationship", ""), "Hypothesis or rationale": r.get("hypothesis", "")}
+                                  for r in base["relationships"] if r["from"] in construct_keys and r["to"] in construct_keys],
+                                 columns=["From", "To", "Relationship", "Hypothesis or rationale"]),
+                    num_rows="dynamic", use_container_width=True, key=f"m2_rel_{v}",
+                    column_config={"From": st.column_config.SelectboxColumn("From", options=list(construct_display)),
+                                   "To": st.column_config.SelectboxColumn("To", options=list(construct_display))},
+                )
+            plan["relationships"] = [
+                {"from": construct_display[_s(r.get("From"))], "to": construct_display[_s(r.get("To"))],
+                 "relationship": _s(r.get("Relationship")), "hypothesis": _s(r.get("Hypothesis or rationale"))}
+                for r in rel_df.to_dict(orient="records")
+                if _s(r.get("From")) in construct_display and _s(r.get("To")) in construct_display]
+            missing = P.missing_theory_relationships(lib, plan, {c["id"] for c in base["constructs"]})
+            if missing["new"]:
+                # A construct was just added (e.g. a theory was chosen): include its expected relationships.
+                _rebase({**plan, "relationships": plan["relationships"] + missing["new"], "narrative": narrative_base})
+            positions = {**P.default_positions(plan),
+                         **{k: xy for k, xy in (base.get("positions") or {}).items() if k in construct_keys}}
+            with diagram_area:
+                # the diagram is its own component: drawn only while its step shows (hidden, it can't size itself)
+                drawn = _diagram_editor(plan, positions, construct_from_key, v) if flow.wanted == 5 else False
+                if drawn is False:  # another step is showing: keep the boxes where they are
+                    plan["positions"] = positions
+                elif drawn is None:  # the interactive diagram is not available: show the picture
+                    plan["positions"] = positions
+                    st.graphviz_chart(P.diagram_dot(lib, plan), use_container_width=True)
+                else:
+                    edges, plan["positions"] = drawn
+                    if set(edges) != {(r["from"], r["to"]) for r in plan["relationships"]}:
+                        # Arrows drawn or deleted on the diagram: update the relationships (and the table).
+                        _rebase({**plan, "relationships": P.relationships_from_edges(plan["relationships"], edges),
+                                 "narrative": narrative_base})
+                if missing["removed"] and st.button(f"Restore the theory's {len(missing['removed'])} removed relationship(s)",
+                                                    key=f"m2_paths_{v}"):
+                    _rebase({**plan, "relationships": plan["relationships"] + missing["removed"], "narrative": narrative_base})
+            with st.expander("Conceptual framework narrative (optional)", expanded=bool(narrative_base)):
+                plan["narrative"] = st.text_area("Conceptual framework narrative", narrative_base,
+                                                 key=f"m2_narrative_{v}", label_visibility="collapsed",
+                                                 placeholder="A few sentences on how your constructs relate and why.")
+        _add_construct_here(lib, plan, construct_labels, construct_names, v, narrative_base)
+
+    with flow.step(6):
+        issues = P.problems(lib, plan)
+        for issue in issues:
+            st.error(issue)
+        empty = not plan["constructs"] and not plan["standard_variables"] and not plan["external_variables"]
+        measured = len({m["construct"] for m in measures})
+        st.markdown(f"**Your plan:** {len(constructs)} construct(s), {measured} with a measure; "
+                    f"{len(plan['standard_variables']) + len(plan['external_variables'])} other variable(s)"
+                    + (f"; timepoints {', '.join(plan['timepoints'])}" if plan["timepoints"] else "") + ".")
+        book = None
+        if not issues and (plan["constructs"] or plan["standard_variables"] or plan["external_variables"]):
+            book = P.build_codebook(lib, plan)
+            if plan["measures"]:
+                with st.expander("Alignment: construct → measure → variables"):
+                    st.dataframe(pd.DataFrame(P.alignment(lib, plan)), use_container_width=True, hide_index=True)
+            with st.expander(f"Codebook: {len(book)} variables"
+                             + (f", {len(book.constructs)} construct(s) without a measure yet" if book.constructs else "")):
+                st.caption("**metadata_code** is the same in every study that uses the same construct, measure, item, "
+                           "and target (Construct_Measure_Item_Target), so studies can be matched at each level. "
+                           "**name** is the column name in your data file.")
+                st.dataframe(pd.DataFrame(book.to_rows())[["name", "metadata_code", "code_level", "label", "data_type",
+                                                           "values", "question", "construct_ids", "notes"]],
+                             use_container_width=True, hide_index=True)
+            manifest = P.manifest(lib, plan)
+            st.session_state["module2_variable_manifest"] = manifest
+            st.download_button("Download codebook (CSV)", book.to_csv().encode("utf-8"), file_name="codebook.csv",
+                               mime="text/csv", key="m2_dl_cb_csv")
+            with st.expander("More downloads"):
+                d1, d2, d3 = st.columns(3)
+                d1.download_button("Codebook (JSON)", book.to_json().encode("utf-8"), file_name="codebook.json",
+                                   mime="application/json", key="m2_dl_cb_json", use_container_width=True)
+                d2.download_button("Variable matrix for Module 5 (CSV)", pd.DataFrame(manifest).to_csv(index=False).encode("utf-8"),
+                                   file_name="variable_matrix.csv", mime="text/csv", key="m2_dl_manifest", use_container_width=True)
+                d3.download_button("Diagram (Graphviz DOT)", P.diagram_dot(lib, plan).encode("utf-8"),
+                                   file_name="framework_diagram.dot", mime="text/vnd.graphviz", key="m2_dl_dot",
+                                   use_container_width=True)
+        st.caption("**Saving moves your work into Module 3:** your framework and constructs are added to your study "
+                   "profile, and your variables are used in Module 3's DDI export. You can come back and add more later.")
+        dois = P.published_dois(plan)
+        add_dois = False
+        if dois and record is not None:
+            new = [d for d in dois if d["doi"].lower() not in {(r.get("identifier") or "").lower()
+                                                                for r in record["resource"].get("related") or []}]
+            if new:
+                add_dois = st.checkbox(
+                    f"Also list the published instrument(s) you use in your study profile ({len(new)}): "
+                    + "; ".join(f"{d['name']} (doi:{d['doi']})" for d in new),
+                    value=True, key=f"m2_add_dois_{v}",
+                    help="Adds each DOI to the study profile's related works (cited by the study), so your study "
+                         "record and its DataCite metadata name the instrument even though it is not in the library.")
+        if st.button("Save variable plan and continue", type="primary", disabled=bool(issues) or empty, key="m2_save"):
+            project = current_project()
+            project["module2_plan"] = plan
+            st.session_state["project"] = project
+            st.session_state["m2_marker"] = _project_plan_marker(project)
+            added = 0
+            if record is not None:
+                record["study"]["design"]["frameworks"] = list(plan["frameworks"])
+                if plan["framework_description"].strip():
+                    record["study"]["design"]["framework_description"] = plan["framework_description"].strip()
+                record["study"]["constructs"], added = P.merge_profile_constructs(record["study"].get("constructs"), plan)
+                if add_dois:
+                    record["resource"]["related"], dois_added = P.merge_related_dois(record["resource"].get("related"), plan)
+                    st.session_state["m2_saved_dois"] = dois_added
+                store_record(record, reset_widgets=True)
+            st.session_state["m2_saved"] = added
+            _rebase(plan)
+        if empty:
+            st.caption("Add at least one construct (Step 2) or variable (Step 4) to save.")
+        elif issues:
+            st.caption("Fix the items listed above to save.")
+        _next_step(lib)
+
+        st.session_state["m2_pending"] = plan
+        _share(lib, plan, book, publish_disabled, publish_hint)
+    flow.finish()
 
 
 NEW_CONSTRUCT = "New construct: "
