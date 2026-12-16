@@ -1,0 +1,44 @@
+{
+  "QID3": {
+    "keep": [
+      "LICS_1",
+      "LICS_2",
+      "LICS_3",
+      "LICS_4",
+      "LICS_5"
+    ],
+    "construct": "Love for ice cream",
+    "definition": "How much a person enjoys and seeks out ice cream.",
+    "measure": "Love for Ice Cream Scale",
+    "source": "own",
+    "kind": "Item",
+    "options": "1 = Strongly disagree; 2 = Disagree; 3 = Neither agree nor disagree; 4 = Agree; 5 = Strongly agree",
+    "score": "Mean of items",
+    "score_details": "Item 4 is reverse-scored.",
+    "score_column": "LICS_mean"
+  },
+  "QID4": {
+    "keep": [
+      "Flav_1",
+      "Flav_2",
+      "Flav_3",
+      "Flav_4"
+    ],
+    "construct": "Favorite ice cream flavors",
+    "definition": "The ice cream flavors a person likes.",
+    "source": "own",
+    "kind": "Item",
+    "options": "0 = Not selected; 1 = Selected",
+    "score": "No overall score (items used separately)"
+  },
+  "QID5": {
+    "keep": [
+      "Memory"
+    ],
+    "construct": "Ice cream memories",
+    "definition": "What people remember about ice cream, in their own words.",
+    "source": "own",
+    "kind": "Open response",
+    "score": "No overall score (items used separately)"
+  }
+}

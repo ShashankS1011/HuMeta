@@ -35,3 +35,5 @@ def test_needs_a_look():
     assert P.needs_look({**base, "item_text": ""}) == "No question wording"
     assert P.needs_look({**base, "kind": "text", "measure_kind": "Open response"}).startswith("Free text")
     assert P.needs_look({**base, "include": False, "original": "IPAddress"}) == ""
+    assert P.needs_look({**base, "original": "ResponseId", "kind": "text", "construct": "Standard variable",
+                         "standard": "participant_id"}) == ""

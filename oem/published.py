@@ -75,7 +75,7 @@ WHAT_TO_UPLOAD = [
      "Title, authors, year, DOIs for the paper and dataset (only if they have them), who took part, and how consent "
      "and ethics review were handled. HuMeta fills in what it can from the paper or report."),
 ]
-#: For each file in the package: what to do with it (shown in Step 5)
+#: For each file in the package: what to do with it (shown in Step 5, first)
 WHAT_TO_DO = {
     "START-HERE.md": "Read it",
     "data-dictionary.csv": "Open it, check it, and share it with your data",
@@ -879,6 +879,8 @@ def needs_look(r: dict) -> str:
     if r.get("sensitivity") == "direct_identifier" or IDENTIFYING_HEADER.search(header):
         return "Could identify someone: leave it out?"
     construct = (r.get("construct") or "").strip()
+    if r.get("standard") or construct == "Standard variable":  # participant ID, age, gender, ...: named already
+        return ""
     if not construct or construct == "Other measures" or construct.startswith("Checklist or codes"):
         return "Which group does it belong to?"
     if r.get("measure_kind") == "Open response" or r.get("kind") == "text":
@@ -961,6 +963,10 @@ def study_record(study: dict, rows: list[dict], p: profile.Profile) -> dict:
                              "sample_size": study.get("sample_size"),
                              "description": study.get("population", "")})
     st["design"]["topic"] = study.get("topic") or None
+    if study.get("study_designs"):
+        st["evidence"]["study_designs"] = list(study["study_designs"])
+    if study.get("indigenous_data"):
+        st.setdefault("care", {})["indigenous_data"] = study["indigenous_data"]
     if study.get("data_collection_methods"):  # from the measures template's kinds of measure (the Module 1 list)
         st["evidence"]["data_collection_methods"] = list(study["data_collection_methods"])
     ethics = st["ethics"]

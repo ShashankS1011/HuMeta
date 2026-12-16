@@ -686,8 +686,9 @@ def scroll_to_top_on_new_module(module: str) -> None:
     scroll_to_top()
 
 
-def scroll_to_top() -> None:
-    """Scroll the app's main area to the top now (after a new module, or a step of a module, appears)."""
+def scroll_to_top(anchor: str = "") -> None:
+    """Scroll the app's main area to the top now (after a new module appears), or, with ``anchor`` (a CSS selector),
+    to that element (a module's progress bar, after a new step appears)."""
     st.session_state["_scroll_nonce"] = st.session_state.get("_scroll_nonce", 0) + 1
     try:
         import streamlit.components.v1 as components
@@ -706,7 +707,9 @@ def scroll_to_top() -> None:
         "  if (d.scrollingElement) d.scrollingElement.scrollTop = 0;\n"
         "  window.parent.scrollTo(0, 0);\n"
         "}\n"
-        "up(); [100, 300, 700].forEach(t => setTimeout(up, t));\n"
+        + ("function up() { const el = window.parent.document.querySelector(" + json.dumps(anchor) + ");\n"
+           "  if (el) el.scrollIntoView({block: 'start'}); }\n" if anchor else "")
+        + "up(); [100, 300, 700].forEach(t => setTimeout(up, t));\n"
         "</script>",
         height=0,
     )
