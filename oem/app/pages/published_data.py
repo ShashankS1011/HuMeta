@@ -19,6 +19,7 @@ import pandas as pd
 import streamlit as st
 
 from oem import credit, notify
+from oem import doi_lookup as DL
 from oem import dictionary as DD
 from oem import profile as profile_model
 from oem import contribute as CI
@@ -32,12 +33,13 @@ from oem.app.common import (notify_token, open_review_pull_request, public_submi
 from oem.app.profile_form import library
 
 K = "m7_"
+GUIDED = "Answer HuMeta's questions here"
+TEMPLATE = "Upload a filled-in measures template (.xlsx)"
 EXAMPLE = pd.DataFrame([
-    ["B", "CN_1.Oneness", "cn_oneness", "I often feel a sense of oneness with the natural world around me.",
-     "Environmental connectedness", "ordinal", "1 = Strongly agree; 2 = Agree; 3 = Disagree; 4 = Strongly disagree",
-     "none"],
-    ["T", "Age", "age_years", "Age in years", "Standard variable", "numeric", "", "quasi_identifier"],
-    ["AM", "River", "river", "River drawn", "Natural environment in drawings", "binary", "0 = Absent; 1 = Present",
+    ["C", "LICS_1", "lics_1", "I look forward to eating ice cream.", "Love for ice cream", "ordinal",
+     "1 = Strongly disagree; 2 = Disagree; 3 = Neutral; 4 = Agree; 5 = Strongly agree", "none"],
+    ["B", "Age", "age_years", "Age in years", "Standard variable", "numeric", "", "quasi_identifier"],
+    ["H", "Flav_1", "flav_vanilla", "Vanilla chosen", "Favorite flavors", "binary", "0 = Not selected; 1 = Selected",
      "none"],
 ], columns=["column", "original_header", "humeta_variable", "label", "construct", "type", "values", "sensitivity"])
 
@@ -59,7 +61,10 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     _what_you_need()
     st.divider()
 
-    st.header("Step 1 · Your data file")
+    st.header("Step 1 · Your paper and your data file")
+    st.subheader("1a · The paper or report (optional)")
+    paper_only = _paper_step()
+    st.subheader("1b · Your data file")
     upload = st.file_uploader("Data file (CSV or Excel)", type=["csv", "tsv", "xlsx", "xlsm"], key=K + "data")
     if not upload:
         st.caption("Upload the data file to continue.")
@@ -94,52 +99,31 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.caption("Other sheets (" + ", ".join(others) + "): describe them in the README, or come back and choose "
                    "them here.")
     dictionary = DD.find_dictionary(grids, sheet) if grids else None
-    _dictionary_check(upload.name, data, sheet, dictionary)
+    if dictionary:
+        st.caption(f"📋 Found a data dictionary on the sheet *{dictionary['sheet']}*: Step 2 checks it and uses it.")
 
     st.header("Step 2 · Describe your measures")
-    st.markdown("HuMeta reads your instrument, shows what it found one group of questions at a time, and asks a few "
-                "questions about each: what it measures, where it came from, its answer choices, and how its score is "
-                "determined.\n\n"
-                "> **Construct** → **Measure** (this study, or a published instrument) → **Items** → **Answer choices**, "
-                "plus how the measure's **score** is determined.")
-    instruments = st.file_uploader(
-        "Your instrument: a Qualtrics survey file (.qsf) or REDCap data dictionary (.csv), most accurate; or a survey, "
-        "interview protocol, or coding scheme (PDF, Word, or text). Several files are fine.",
-        type=["qsf", "csv"] + PD.DOCUMENT_TYPES, accept_multiple_files=True, key=K + "instrument")
-    st.caption("Qualtrics: open the survey, then **Tools → Import/Export → Export Survey** to get the .qsf file. "
-               "REDCap: **Project Setup → Data Dictionary → Download the current Data Dictionary**. If your data came "
-               "from a Qualtrics export, its question row is used for wording too.")
-    with st.expander("Optional: the paper or report, or pasted questions", expanded=False):
-        paper = st.file_uploader("Paper or report (PDF)", type=["pdf"], key=K + "paper")
-        pasted = st.text_area("Or paste questions and answer options here", key=K + "pasted", height=80)
-    questions, qsf_problem, structured = [], "", set()
-    for f in instruments or []:
-        try:
-            if f.name.lower().endswith(".qsf"):
-                questions += G.read_qsf(f.getvalue())
-                structured.add(f.name)
-            elif f.name.lower().endswith(".csv"):
-                questions += G.read_redcap(f.getvalue())  # a CSV here is a REDCap data dictionary
-                structured.add(f.name)
-        except ValueError as error:
-            qsf_problem = str(error)
-    if qsf_problem:
-        st.error(qsf_problem)
-    if dictionary:
-        try:
-            questions += DD.to_questions(dictionary, grids[sheet][0],
-                                         DD.formulas(upload.name, data, sheet)["by_column"], set(df.columns))
-            st.caption(f"📋 Using your data dictionary (sheet *{dictionary['sheet']}*): its groups, types, and values "
-                       "fill in the questions below, and columns marked **ignore** are left out of the shared data.")
-        except Exception:  # noqa: BLE001 - fall back to HuMeta's own groups
-            pass
-    instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or []
-                                if f.name not in structured and not f.name.lower().endswith(".csv"))
-    paper_only = PD.paper_text(paper.getvalue()) if paper else ""
-    text = "\n".join(t for t in (instrument_text, paper_only, pasted) if t).strip()
-    facts = PD.paper_facts("\n".join(t for t in (paper_only, pasted) if t))
-    if (paper and not paper_only.strip()) or (instruments and not (instrument_text.strip() or questions)):
-        st.warning("HuMeta couldn't read text from a file you uploaded (it may be scanned). Paste the wording instead.")
+    st.markdown("HuMeta needs to know what your columns measure:\n\n"
+                "> **Construct** (what you measured) → **Measure** (a published instrument, or your own) → **Items** "
+                "(the columns) → **Answer choices**, plus how each measure's **score** is determined.")
+    route = st.radio("**First, choose how you'll describe them**", [GUIDED, TEMPLATE], key=K + "route",
+                     captions=["HuMeta reads what you give it below (a data dictionary, your survey file, or both), "
+                               "groups your columns, and asks a few questions about each group. Best for most people. "
+                               "You can save your answers as a measures template at the end.",
+                               "Fill in HuMeta's Excel template (a Measures sheet and an Items sheet) on your own "
+                               "computer, then upload it. Also the way to bring back a template you saved earlier."])
+    if route == TEMPLATE:
+        st.markdown("**1. Download the template.** It already lists every column of your data. If you have a data "
+                    "dictionary or your instrument, add them under *Optional* first, so HuMeta fills in what it can.  \n"
+                    "**2. Fill it in** in Excel: one row per measure on the *Measures* sheet; on the *Items* sheet, say "
+                    "what each column is. The *Start here* sheet explains every column.  \n"
+                    "**3. Upload the filled-in template** below.")
+    sources = _measure_sources(route, upload.name, data, sheet, grids, dictionary, df)
+    questions, text = sources["questions"], "\n".join(t for t in (sources["text"], paper_only) if t).strip()
+    facts = PD.paper_facts("\n".join(t for t in (paper_only, sources["pasted"]) if t))
+    meta = st.session_state.get(K + "paper_meta")
+    if meta:
+        facts["doi"] = meta["doi"]
 
     lib = library()
     aliases = st.session_state.setdefault(K + "aliases", {})
@@ -152,22 +136,19 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.session_state[K + "cards"] = G.build_cards(st.session_state[K + "suggested"], questions,
                                                       df.attrs.get("question_text"), observed, aliases)
     suggested = st.session_state[K + "suggested"]
-    if questions:
-        _match_report(suggested, questions, aliases)
-    _timepoints(suggested)
-
-    route = st.radio("How do you want to describe your measures?",
-                     ["Answer HuMeta's questions here", "Upload a filled-in measures template (.xlsx)"],
-                     key=K + "route", horizontal=True)
-    if route.startswith("Upload"):
+    if route == TEMPLATE:
         template = _template_upload(suggested, observed)
     else:
+        if questions:
+            _match_report(suggested, questions, aliases)
+        _timepoints(suggested)
+        st.markdown("#### Answer HuMeta's questions")
         template = _guided(st.session_state[K + "cards"], suggested, observed)
     if template is None:
         st.info("⏸️ **Describe your measures to continue.** Module 7 continues once every group has its answers.")
         return
     file_tp = st.session_state.get(K + "file_tp", "")
-    if file_tp and route.startswith("Upload"):  # this whole file is one time point
+    if file_tp and route == TEMPLATE:  # this whole file is one time point
         template = {**template, "columns": [{**c, "timepoint": c.get("timepoint") or file_tp} for c in template["columns"]]}
     tsig = hashlib.sha1(repr(template).encode() + sig.encode()).hexdigest()
     if st.session_state.get(K + "tsig") != tsig:
@@ -179,7 +160,7 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                f"{len(template['columns'])} column(s) described. Check the details in Step 4.")
 
     st.header("Step 3 · About the dataset")
-    study = _study_form(facts, len(people))
+    study = _study_form(facts, len(people), meta)
 
     st.header("Step 4 · Check the groups, then every column")
     st.subheader("4a · Groups of columns")
@@ -275,37 +256,47 @@ def _what_you_need() -> None:
                    "each column holds.")
 
 
-def _study_form(facts: dict, n_rows: int) -> dict:
+def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
     p = _profile()
+    ss = st.session_state
+    if not ss.get(K + "pdoi") and facts.get("doi"):
+        ss[K + "pdoi"] = facts["doi"]
+    if not ss.get(K + "sources") and facts.get("dois") and not meta:
+        ss[K + "sources"] = "\n".join(d for d in facts["dois"] if d != facts.get("doi"))
     pick = lambda vocab, label, key, default=None: st.selectbox(  # noqa: E731
         label, [None] + [t["id"] for t in p.vocab(vocab)], key=K + key,
         index=([None] + [t["id"] for t in p.vocab(vocab)]).index(default) if default else 0,
         format_func=lambda t: "Choose..." if t is None else p.label(vocab, t))
-    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: <your study's title>")
+    if meta:
+        st.caption(f"Filled in from the paper's DOI ({meta['doi']}): check and change anything.")
+    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: the study's title")
     authors = st.text_area("Authors *, one per line: Family, Given; ORCID iD (optional)", key=K + "authors",
-                           placeholder="Libarkin, Julie C.; 0000-0003-2741-2737", height=90)
+                           placeholder="Family, Given; 0000-0000-0000-0000\nFamily, Given", height=90)
     c1, c2, c3 = st.columns(3)
-    year = c1.number_input("Year (of the data)", 1950, 2100, value=None, step=1, key=K + "year")
+    year = c1.number_input("Year (of the data)", 1950, 2100, step=1, key=K + "year",
+                           **({} if K + "year" in ss else {"value": None}))
     publisher = c2.text_input("Where the data are (publisher)", value="STEMEd+ Commons", key=K + "publisher")
     sample = c3.number_input("Number of participants", 0, value=facts.get("sample_size") or n_rows, step=1, key=K + "n")
     c1, c2 = st.columns(2)
-    dataset_doi = c1.text_input("Dataset DOI (if it has one)", key=K + "ddoi", placeholder="10.17613/...")
-    paper_doi = c2.text_input("Paper DOI (if published)", value=facts.get("doi", ""), key=K + "pdoi")
-    others = [d for d in facts.get("dois", []) if d not in (paper_doi, dataset_doi)]
-    typed = st.text_area("DOIs of instruments, scales, or other works the data draw on, one per line. HuMeta added the "
-                         "ones it found in the paper: delete any that don't apply, and add others.",
-                         value="\n".join(others), key=K + "sources", height=110,
-                         placeholder="10.1016/j.jenvp.2004.10.001\nhttps://doi.org/10.1177/0013916508318748")
-    sources, bad = [], []
+    dataset_doi = c1.text_input("Dataset DOI (if it has one)", key=K + "ddoi", placeholder="10.xxxx/xxxxx")
+    paper_doi = c2.text_input("Paper DOI (if published)", key=K + "pdoi", placeholder="10.xxxx/xxxxx")
+    typed = st.text_area("DOIs of instruments, scales, or other works the data draw on, one per line"
+                         + (": HuMeta added the works the paper cites in its methods. Delete any the data don't draw "
+                            "on, and add others." if meta or facts.get("dois") else "."),
+                         key=K + "sources", height=130,
+                         placeholder="10.xxxx/xxxxx (one DOI per line; a note after it is fine)")
+    sources, bad, notes = [], [], {}
     for line in (typed or "").splitlines():
         if line.strip():
             found = PD.find_dois(line.replace("https://doi.org/", " ").replace("doi:", " "))
             (sources.extend(found) if found else bad.append(line.strip()))
+            if found:
+                notes[found[0]] = line.split(found[0], 1)[-1].strip(" ()-–—·\t")
     if bad:
         st.warning("Not a DOI (a DOI starts with 10., e.g. 10.1080/13504622.2026.2708244): " + "; ".join(bad[:5]))
     c1, c2 = st.columns(2)
     prev_text = c1.text_input("Previous version of this data set (its DOI or web address), if any", key=K + "prev",
-                              placeholder="10.17613/... or https://...",
+                              placeholder="10.xxxx/xxxxx or https://...",
                               help="An earlier version, for example in the STEMEd+ Commons Library. The new version is "
                                    "linked to it (Is new version of), and the next steps say how to keep both together.")
     previous = None
@@ -319,8 +310,9 @@ def _study_form(facts: dict, n_rows: int) -> dict:
     if previous and previous["identifier_type"] == "URL":
         c1.caption("A web address works, but can break: use the record's page, not a download link. If the old data "
                    "are yours to share, depositing them gives them a DOI.")
-    description = st.text_area("Short description of the data", key=K + "desc", height=80)
-    keywords = st.text_input("Keywords, separated by commas", key=K + "kw")
+    description = st.text_area("Short description of the data", key=K + "desc", height=80,
+                               placeholder="What the data are, from whom, and how they were collected.")
+    keywords = st.text_input("Keywords, separated by commas", key=K + "kw", placeholder="keyword, keyword")
     c1, c2 = st.columns(2)
     fields = c1.multiselect("Field(s)", [t["id"] for t in p.vocab("research_field")], default=["education"],
                             format_func=lambda t: p.label("research_field", t), key=K + "fields")
@@ -344,7 +336,7 @@ def _study_form(facts: dict, n_rows: int) -> dict:
             creators.append({"name": name.strip(), **({"orcid": orcid.strip()} if orcid.strip() else {})})
     return {"title": title, "creators": creators, "year": int(year) if year else None, "publisher": publisher,
             "dataset_doi": dataset_doi.strip(), "paper_dois": [paper_doi.strip()] if paper_doi.strip() else [],
-            "source_dois": sources, "description": description, "previous_version": previous,
+            "source_dois": sources, "source_notes": notes, "description": description, "previous_version": previous,
             "version_changes": (changes or "").strip() if previous else "",
             "keywords": [k.strip() for k in (keywords or "").split(",") if k.strip()], "fields": fields,
             "participant_roles": roles, "sample_size": int(sample) if sample else None,
@@ -423,7 +415,7 @@ def _groups_and_scales(rows: list[dict], study: dict, lib) -> None:
             if not instruments[g]:  # a published instrument not in the Library: linked by its DOI
                 d1, d2 = st.columns(2)
                 doi = d1.text_input("Not in the Library? Its DOI, if it's published", key=f"{K}idoi_{g}",
-                                    placeholder="10.1177/0013916508318748",
+                                    placeholder="10.xxxx/xxxxx",
                                     help="Studies that give the same DOI are linked, even before the instrument is "
                                          "added to the Library.")
                 iname = d2.text_input("Its name", key=f"{K}iname_{g}", value=next((s for s in sources if s), ""))
@@ -562,7 +554,7 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
     if not st.toggle("Add my instrument to the HuMeta Library", key=K + "contribute"):
         return
     c1, c2 = st.columns([3, 1])
-    name = c1.text_input("Instrument name *", key=K + "ci_name", placeholder="e.g. Campus Outdoors Survey")
+    name = c1.text_input("Instrument name *", key=K + "ci_name", placeholder="The instrument's name")
     acronym = c2.text_input("Acronym", key=K + "ci_acronym")
     methods = [t["id"] for t in p.vocab("data_collection_method")]
     chosen = (st.session_state.get(K + "methods") or ["survey"])[0]
@@ -570,7 +562,9 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
         st.session_state[K + "ci_method"] = chosen
     method = st.selectbox("What kind of instrument? (the same list as Module 1)", methods, key=K + "ci_method",
                           format_func=lambda t: p.label("data_collection_method", t))
-    description = st.text_area("What it asks about, in a sentence or two *", key=K + "ci_desc", height=70)
+    description = st.text_area("What it asks about, in a sentence or two *", key=K + "ci_desc", height=70,
+                               placeholder="What the instrument asks about, and of whom.")
+    rows = _instrument_file(rows)
     secs = CI.sections(rows, study)
     if not secs:
         st.caption("No groups to contribute: name the groups in Step 4 first.")
@@ -578,6 +572,8 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
     st.markdown("**Who wrote each section?** HuMeta marked sections linked to published instruments.")
     ownership = {}
     names = {i: lib.instruments[i].get("name", i) for i in lib.instruments}
+    known = _known_dois(study)
+    published_secs = [x for x in secs if CI.default_ownership(x) == "published"]
     for sec in secs:
         with st.container(border=True):
             st.markdown(f"**{sec['group']}** · {len(sec['columns'])} column(s)"
@@ -595,10 +591,18 @@ def _contribute_instrument(rows, study, lib, publish_disabled, publish_hint) -> 
                     key=f"{K}ci_inst_{sec['group']}", format_func=lambda i: "Not in the Library" if i is None else names[i])
                 if not entry["instrument_id"]:
                     entry["instrument_name"] = c2.text_input(
-                        "Its name", key=f"{K}ci_iname_{sec['group']}", value=sec["linked_doi"].get("name") or
-                        next((c["source"] for c in sec["columns"] if c["source"]), ""))
-                    entry["doi"] = c3.text_input("DOI", key=f"{K}ci_idoi_{sec['group']}",
-                                                 value=sec["linked_doi"].get("doi", ""))
+                        "Its name (or names)", key=f"{K}ci_iname_{sec['group']}", value=sec["linked_doi"].get("name")
+                        or next((c["source"] for c in sec["columns"] if c["source"]), ""))
+                linked = [d for d in [sec["linked_doi"].get("doi", "")] if d]
+                # one published section and no DOI of its own: it likely draws on the DOIs given in Step 3
+                default = linked or (list(known) if len(published_secs) == 1 and sec in published_secs else [])
+                entry["dois"] = st.multiselect(
+                    "DOI(s) of the published instrument(s): one or several. These are the DOIs from Step 3.",
+                    list(dict.fromkeys(list(known) + linked)), default=default, key=f"{K}ci_dois_{sec['group']}",
+                    format_func=lambda d: f"{d}  ({known[d]})" if known.get(d) else d)
+                more = st.text_input("Other DOIs, separated by spaces", key=f"{K}ci_more_{sec['group']}",
+                                     placeholder="10.xxxx/xxxxx 10.xxxx/xxxxx")
+                entry["dois"] += [d for d in PD.find_dois(more.replace("https://doi.org/", " ")) if d not in entry["dois"]]
             ownership[sec["group"]] = entry
     rec = CI.contribution(rows, study, {"name": name, "acronym": acronym, "method": method,
                                         "description": description}, ownership, lib)
@@ -729,12 +733,7 @@ def _load_template_answers(extra: dict, lib) -> None:
 
 def _template_upload(suggested: list[dict], observed: dict) -> dict | None:
     """The other route: download the measures template (pre-filled), fill it in, upload it."""
-    st.markdown("Fill in the **HuMeta measures template** (Excel): a **Measures** sheet (construct, definition, measure, "
-                "kind, reference, and how its score is determined) and an **Items** sheet (every column of your data, "
-                "already listed). Also the way to bring back answers you saved earlier.")
-    own = st.file_uploader("Optional: your own constructs, measures, and items document, to pre-fill the template "
-                           "(Word, Excel, CSV, PDF, or text)", type=["docx", "xlsx", "csv", "pdf", "txt", "md"],
-                           key=K + "own_doc")
+    own = st.session_state.get(K + "own_doc_file")
     own_doc = None
     if own:
         own_text = PD.document_text(own.name, own.getvalue()) if not own.name.lower().endswith((".xlsx", ".csv")) else ""
@@ -746,8 +745,18 @@ def _template_upload(suggested: list[dict], observed: dict) -> dict | None:
         else:
             st.warning("HuMeta couldn't find constructs, measures, or items in that document. A table with a header "
                        "row (Construct, Measure, Reference, Item, Response options) works best.")
-    st.download_button("⬇️ Download the measures template (.xlsx)", MT.make_template(suggested, doc=own_doc, observed=observed),
-                       file_name="HuMeta-measures-template.xlsx", key=K + "template_dl",
+    cards, leftovers = st.session_state.get(K + "cards") or ([], [])
+    if cards and not own_doc and any(not re.fullmatch(r"g\d+", c["id"]) for c in cards):
+        # groups from a data dictionary or survey file: the template starts with their constructs, measures, and items
+        answers = {c["id"]: {"keep": [x["header"] for x in c["columns"]], "kind": c["kind"], "options": c["options"],
+                             "source": "own", "construct": c["title"], "measure": c["title"]} for c in cards}
+        blank = G.template_workbook(G.to_template(cards, answers, leftovers, {}, "survey"), suggested, observed)
+        st.caption(f"The template starts with the {len(cards)} group(s) HuMeta found in your data dictionary or "
+                   "survey file: check each measure's name, definition, reference, and score.")
+    else:
+        blank = MT.make_template(suggested, doc=own_doc, observed=observed)
+    st.download_button("⬇️ Download the measures template (.xlsx)", blank,
+                       file_name="HuMeta-measures-template.xlsx", key=K + "template_dl", type="primary",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     filled = st.file_uploader("Upload your filled-in measures template (.xlsx)", type=["xlsx"], key=K + "template")
     if not filled:
@@ -847,7 +856,7 @@ def _card(card: dict, a: dict, candidates: list[str]) -> None:
                            format_func=G.SOURCES.get, horizontal=True, key=key + "source")
     if a["source"] != "own":
         a["reference"] = st.text_input("Its DOI or citation", value=a.get("reference", ""), key=key + "reference",
-                                       placeholder="10.1016/j.jenvp.2004.10.001")
+                                       placeholder="10.xxxx/xxxxx, or a citation")
     kinds = G.GROUP_KINDS
     a["kind"] = st.radio("What are they?", kinds, index=kinds.index(a.get("kind", "Item")) if a.get("kind") in kinds else 0,
                          horizontal=True, key=key + "kind",
@@ -1036,3 +1045,186 @@ def _dictionary_check(filename: str, data: bytes, sheet: str, dictionary: dict |
             st.caption("The new sheet has a column under each data column. Labels come from your headers; Type and "
                        "Values are HuMeta's guesses from the data. Fill in the yellow cells (✏️), then upload the file "
                        "again.")
+
+
+def _email() -> str:
+    try:
+        return str(st.secrets.get("CONTACT_EMAIL", "") or st.secrets.get("UNPAYWALL_EMAIL", "")).strip()
+    except Exception:  # noqa: BLE001 - no secrets file
+        return ""
+
+
+def _paper_step() -> str:
+    """1a: the paper's DOI (HuMeta reads its record and, if open access, its text) or the PDF. Returns its text."""
+    ss = st.session_state
+    st.markdown("Published? Give the paper's **DOI**: HuMeta reads its title, authors and ORCID iDs, and the works its "
+                "methods cite, and fills them in for you (Step 3). If the paper is open access, HuMeta also reads its "
+                "text for item wording and study details, so there's nothing to upload.")
+    c1, c2 = st.columns([3, 1])
+    typed = c1.text_input("The paper's DOI", key=K + "paper_doi_in", placeholder="10.xxxx/xxxxx")
+    c2.markdown("<div style='height: 1.8rem'></div>", unsafe_allow_html=True)
+    if c2.button("Read the paper", key=K + "paper_go", disabled=not (typed or "").strip(), use_container_width=True):
+        with st.spinner("Reading the paper's record..."):
+            try:
+                meta = DL.crossref(typed, _email())
+            except ValueError as error:
+                st.error(str(error))
+                meta = None
+            if meta:
+                pdf, where = DL.open_access_pdf(meta, _email())
+                text = PD.paper_text(pdf) if pdf else ""
+                ss[K + "paper_meta"], ss[K + "paper_doi_text"] = meta, text
+                ss[K + "paper_text_from"] = where if (text or not pdf) else "the PDF had no text"
+                _prefill_from_paper(meta, text)
+                st.rerun()
+    meta = ss.get(K + "paper_meta")
+    text = ss.get(K + "paper_doi_text", "") if meta else ""
+    if meta:
+        orcids = sum(1 for a in meta["authors"] if a["orcid"])
+        st.success(f"📄 **{meta['title']}**  \n{DL.citation(meta)}" + (f", *{meta['journal']}*" if meta["journal"] else "")
+                   + f". {len(meta['authors'])} author(s)" + (f", {orcids} with ORCID iDs" if orcids else "")
+                   + f"; {len([r for r in meta['references'] if r['doi']])} references with DOIs.")
+        if text:
+            st.caption(f"Read the open-access text ({ss.get(K + 'paper_text_from', '')}).")
+        else:
+            st.info(f"HuMeta couldn't read the paper's text ({ss.get(K + 'paper_text_from', 'not open access')}). "
+                    "Upload the PDF below if you have it, so HuMeta can find item wording and study details.")
+    if not text:
+        upload = st.file_uploader("The paper or report (PDF)" + ("" if meta else ": no DOI, or not published yet? "
+                                                                 "Upload it instead (optional)"),
+                                  type=["pdf"], key=K + "paper")
+        if upload:
+            text = PD.paper_text(upload.getvalue())
+            if not text.strip():
+                st.warning("HuMeta couldn't read text from that PDF (it may be scanned).")
+    return text
+
+
+def _prefill_from_paper(meta: dict, text: str) -> None:
+    """Put what the paper's record says into Step 3's boxes as editable text."""
+    ss = st.session_state
+    ss[K + "title"] = f"Data for: {meta['title']}"
+    ss[K + "authors"] = "\n".join(a["name"] + (f"; {a['orcid']}" if a["orcid"] else "") for a in meta["authors"])
+    ss[K + "pdoi"] = meta["doi"]
+    refs = DL.source_references(meta, text)
+    ss[K + "sources"] = "\n".join(f"{r['doi']}   ({DL.ref_label(r)[:110]})" for r in refs)
+    ss[K + "desc"] = (f"Data from the study reported in “{meta['title']}” ({DL.citation(meta)}"
+                      + (f", {meta['journal']}" if meta["journal"] else "") + ").")
+    if meta["subjects"] and not ss.get(K + "kw"):
+        ss[K + "kw"] = ", ".join(meta["subjects"][:6])
+    if meta.get("year") and not ss.get(K + "year"):
+        ss[K + "year"] = int(meta["year"])
+
+
+def _measure_sources(route: str, filename: str, data: bytes, sheet: str, grids: dict, dictionary: dict | None,
+                     df: pd.DataFrame) -> dict:
+    """What HuMeta reads to describe the measures: a data dictionary, the instrument, pasted questions, and (for the
+    template) the team's own constructs-measures-items document. Returns {questions, text, pasted}."""
+    questions, texts, structured = [], [], set()
+    guided = route == GUIDED
+    box = st.container(border=True) if guided else st.expander(
+        "Optional: help HuMeta pre-fill the template (a data dictionary, your instrument)", expanded=False)
+    with box:
+        st.markdown("**What HuMeta can read.** Give it any of these: the more it has, the less you type." if guided
+                    else "HuMeta fills in what it can from these before you download the template.")
+        st.markdown("**📋 Your data dictionary**: what every column holds (its label, group, type, and values).")
+        separate = None
+        if dictionary:
+            st.caption(f"Using the data dictionary on the sheet *{dictionary['sheet']}* of your data file.")
+        else:
+            separate = st.file_uploader("Your data dictionary, if it's a separate file (Excel or CSV)",
+                                        type=["xlsx", "xlsm", "csv"], key=K + "dd_file")
+        dd = dictionary
+        if separate:
+            raw = separate.getvalue()
+            if separate.name.lower().endswith(".csv") and G.is_redcap(raw):
+                questions += G.read_redcap(raw)
+                st.caption("Read a REDCap data dictionary.")
+            else:
+                found = DD.find_dictionary(DD.read_grids(separate.name, raw), "")
+                if found:
+                    dd = found
+                else:
+                    st.warning("HuMeta couldn't find a data dictionary in that file. It needs a row (or column) "
+                               "called **Label** with your column headers, and others such as **Variable**, "
+                               "**Type**, and **Values**: see *What a good data dictionary says* below.")
+        _dictionary_check(filename, data, sheet, dd)
+        if dd:
+            try:
+                questions += DD.to_questions(dd, grids[sheet][0], DD.formulas(filename, data, sheet)["by_column"],
+                                             set(df.columns))
+            except Exception:  # noqa: BLE001 - fall back to HuMeta's own groups
+                pass
+        st.markdown("**📝 Your instrument**: the survey, interview protocol, or coding scheme.")
+        instruments = st.file_uploader(
+            "Your instrument: a Qualtrics survey file (.qsf) or REDCap data dictionary (.csv) is most accurate; a PDF, "
+            "Word, or text file works too. Several files are fine.", type=["qsf", "csv"] + PD.DOCUMENT_TYPES,
+            accept_multiple_files=True, key=K + "instrument")
+        st.caption("Qualtrics: **Tools → Import/Export → Export Survey**. REDCap: **Project Setup → Data Dictionary → "
+                   "Download the current Data Dictionary**. A Qualtrics data export's question row is used too.")
+        problem = ""
+        for f in instruments or []:
+            try:
+                if f.name.lower().endswith(".qsf"):
+                    questions += G.read_qsf(f.getvalue())
+                    structured.add(f.name)
+                elif f.name.lower().endswith(".csv"):
+                    questions += G.read_redcap(f.getvalue())
+                    structured.add(f.name)
+            except ValueError as error:
+                problem = str(error)
+        if problem:
+            st.error(problem)
+        instrument_text = "\n".join(PD.document_text(f.name, f.getvalue()) for f in instruments or []
+                                    if f.name not in structured and not f.name.lower().endswith(".csv"))
+        if instruments and not (instrument_text.strip() or questions):
+            st.warning("HuMeta couldn't read text from that file (it may be scanned). Paste the questions instead.")
+        pasted = st.text_area("Or paste the questions and their answer options", key=K + "pasted", height=70,
+                              placeholder="1. Question wording (Strongly agree / Agree / Disagree / Strongly disagree)")
+        texts += [instrument_text, pasted]
+        meta = st.session_state.get(K + "paper_meta")
+        st.markdown("**📄 The paper**: " + (f"read from its DOI ({meta['doi']}) in Step 1a." if meta else
+                                           "add its DOI or PDF in Step 1a, if there is one."))
+        if not guided:
+            st.session_state[K + "own_doc_file"] = st.file_uploader(
+                "Your own constructs, measures, and items document (Word, Excel, CSV, PDF, or text)",
+                type=["docx", "xlsx", "csv", "pdf", "txt", "md"], key=K + "own_doc")
+        st.session_state[K + "dd_used"] = dd
+    return {"questions": questions, "text": "\n".join(t for t in texts if t).strip(), "pasted": pasted or ""}
+
+
+def _known_dois(study: dict) -> dict[str, str]:
+    """DOIs the researcher already gave (works the data draw on; measure references) -> a short note."""
+    out = {d: (study.get("source_notes") or {}).get(d, "") for d in study.get("source_dois") or []}
+    for name, d in (study.get("instrument_dois") or {}).items():
+        if d.get("doi"):
+            out.setdefault(d["doi"], d.get("name") or name)
+    return out
+
+
+def _instrument_file(rows: list[dict]) -> list[dict]:
+    """The survey, protocol, or coding scheme: the one given in Step 2, or one uploaded here. It fills in wording for
+    items that have none; the file itself is never sent."""
+    given = st.session_state.get(K + "instrument") or []
+    if given:
+        st.markdown("**Your instrument file:** " + ", ".join(f"`{f.name}`" for f in given) + " (from Step 2). "
+                    "HuMeta used it for the item wording below. **The file itself isn't sent**: what is sent is listed "
+                    "under *What would be sent*. Deposit the file in the HuMeta Instrument Library collection after "
+                    "you send this (the link appears then).")
+        return rows
+    upload = st.file_uploader("Your survey, interview protocol, or coding scheme (optional: PDF, Word, or text). "
+                              "HuMeta reads it to fill in wording for items that have none. The file isn't sent.",
+                              type=PD.DOCUMENT_TYPES, key=K + "ci_file")
+    if not upload:
+        return rows
+    items = PD.candidate_items(PD.document_text(upload.name, upload.getvalue()))
+    out, filled = [], 0
+    for r in rows:
+        if r.get("include") and not r.get("item_text") and items:
+            text = PD.match_item(r["original"], items)
+            if text:
+                r, filled = {**r, "item_text": text}, filled + 1
+        out.append(r)
+    st.caption(f"Filled in wording for {filled} item(s) from {upload.name}." if filled else
+               f"HuMeta didn't find wording in {upload.name} that matches your columns.")
+    return out

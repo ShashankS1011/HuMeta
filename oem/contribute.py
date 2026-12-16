@@ -146,24 +146,28 @@ def contribution(rows: list[dict], study: dict, info: dict, ownership: dict[str,
     """The Library suggestion for an instrument.
 
     ``info``: name, acronym, method (Module 1 data collection method), description, participants, language.
-    ``ownership``: group -> {"owner": own|published|adapted, "instrument_id", "instrument_name", "doi"}."""
+    ``ownership``: group -> {"owner": own|published|adapted, "instrument_id", "instrument_name", "dois" (or "doi")}.
+    A section can come from (or adapt) several published instruments, so it can carry several DOIs."""
     secs = sections(rows, study)
     name = (info.get("name") or "").strip()
     iid = naming.slugify(name, 60).replace("_", "-") or "instrument"
     prefix = _prefix(name, info.get("acronym", ""), lib)
     version = f"{iid}-v1"
-    own_items, published, needs = [], [], []
+    own_items, published, needs, adapted = [], [], [], []
     dimensions = []
     number = 0
     for sec in secs:
         o = ownership.get(sec["group"]) or {"owner": default_ownership(sec)}
         owner = o.get("owner", "own")
+        dois = list(dict.fromkeys(d for d in (o.get("dois") or ([o["doi"]] if o.get("doi") else [])
+                                              or ([sec["linked_doi"]["doi"]] if sec["linked_doi"].get("doi") else []))
+                                  if d))
         if owner == "published":
             linked = o.get("instrument_id") or sec.get("linked_instrument")
             published.append({"section": sec["group"], "instrument_id": linked if linked in lib.instruments else None,
                               "instrument_name": (lib.instruments.get(linked) or {}).get("name") or o.get("instrument_name")
                               or sec["linked_doi"].get("name") or next((c["source"] for c in sec["columns"] if c["source"]), ""),
-                              "doi": o.get("doi") or sec["linked_doi"].get("doi", ""), "columns": len(sec["columns"]),
+                              "doi": dois[0] if dois else "", "dois": dois, "columns": len(sec["columns"]),
                               "item_numbers": [c["item_number"] for c in sec["columns"] if c["item_number"]]})
             if not (linked in lib.instruments):
                 needs.append(f"Section '{sec['group']}' is from a published instrument not in the Library "
@@ -173,8 +177,11 @@ def contribution(rows: list[dict], study: dict, info: dict, ownership: dict[str,
         dimensions.append({"dimension_id": dim_id, "name": sec["group"], "basis": "design_category",
                            "construct_ids": [sec["construct_id"]] if sec.get("construct_id") else []})
         rtype, _ = _response(sec)
-        extra = {"derived_from_instrument": o.get("instrument_id") or o.get("instrument_name") or ""} \
-            if owner == "adapted" else {}
+        extra = {"derived_from_instrument": o.get("instrument_id") or o.get("instrument_name")
+                 or ", ".join(f"doi:{d}" for d in dois) or ""} if owner == "adapted" else {}
+        if owner == "adapted":
+            adapted.append({"section": sec["group"], "instrument_id": o.get("instrument_id") or None,
+                            "instrument_name": o.get("instrument_name") or "", "dois": dois})
         if sec["kind"] == "binary" and sec.get("measure_kind") != "Code":  # a checklist: one question, its options
             number += 1
             own_items.append({"item_id": f"{prefix}-q{number:02d}", "number": str(number), "response_type": rtype,
@@ -189,7 +196,8 @@ def contribution(rows: list[dict], study: dict, info: dict, ownership: dict[str,
                                   "stem": c["text"] or c["label"], "dimension_ids": [dim_id],
                                   **({"notes": f"Adapted from {extra['derived_from_instrument']}"} if extra else {})})
         if owner == "adapted":
-            origin = extra["derived_from_instrument"] or "a published instrument"
+            origin = (extra["derived_from_instrument"] or "a published instrument") + (
+                f" ({', '.join(dois)})" if dois and not extra["derived_from_instrument"].startswith("doi:") else "")
             needs.append(f"Section '{sec['group']}' is adapted from {origin}: check that the original's license "
                          "allows sharing the adapted wording.")
     for item in own_items:  # the item schema has no notes: keep adaptation notes in the review list instead
@@ -241,7 +249,7 @@ def contribution(rows: list[dict], study: dict, info: dict, ownership: dict[str,
             "submitted_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "name": name, "data_collection_method": method, "license": LICENSE if own_items else "",
             "dataset_doi": study.get("dataset_doi", ""), "paper_dois": study.get("paper_dois", []),
-            "published_instruments": published, "privacy_flags": flags,
+            "published_instruments": published, "adapted_from": adapted, "privacy_flags": flags,
             "draft_instrument": draft, "draft_items": items if own_items else None}
 
 

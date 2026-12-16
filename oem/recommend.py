@@ -341,10 +341,16 @@ def pr_description(rec: dict) -> str:
         lines = [f"**Instrument contributed from a study:** {rec['name']} ({rec['data_collection_method']})",
                  f"Team-written items: {len((rec.get('draft_items') or {}).get('items') or [])}, licensed {rec['license']} "
                  "by the contributor." if rec.get("draft_items") else "No team-written items.",
-                 ("**Sections from published instruments** (linked, not copied)\n\n| Section | Instrument | In Library | Items |"
-                  "\n|---|---|---|---|\n" + "\n".join(
-                      f"| {x['section']} | {x['instrument_name'] or '?'} | {'`' + x['instrument_id'] + '`' if x['instrument_id'] else 'no: add it'} "
+                 ("**Sections from published instruments** (linked, not copied)\n\n| Section | Instrument | DOI(s) | In Library | Items |"
+                  "\n|---|---|---|---|---|\n" + "\n".join(
+                      f"| {x['section']} | {x['instrument_name'] or '?'} | "
+                      f"{', '.join(x.get('dois') or ([x['doi']] if x.get('doi') else [])) or '-'} | "
+                      f"{'`' + x['instrument_id'] + '`' if x['instrument_id'] else 'no: add it'} "
                       f"| {', '.join(str(n) for n in x['item_numbers']) or x['columns']} |" for x in pubs)) if pubs else "",
+                 ("**Sections adapted from published instruments** (the team's wording, based on them)\n\n" + "\n".join(
+                     f"- {x['section']}: {x['instrument_name'] or x['instrument_id'] or 'published instrument(s)'}"
+                     + (f" ({', '.join(x['dois'])})" if x["dois"] else "") for x in rec.get("adapted_from") or []))
+                 if rec.get("adapted_from") else "",
                  "Draft record: `draft_instrument` (save as `instruments/" + d["id"] + ".json`) and `draft_items` "
                  "(save as `items/" + d["id"] + "/" + d["versions"][0]["version_id"] + ".json`) in the file.",
                  "**Needs check:**\n" + "\n".join(f"- {n}" for n in d["review"]["needs_check"])]

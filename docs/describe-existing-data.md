@@ -9,9 +9,10 @@ every column; you check it; you download files to deposit with the data.
 
 | What | Needed? | Details |
 |---|---|---|
+| **The paper's DOI, or the paper** | Recommended | Step 1a. Published? Give the DOI first: HuMeta reads Crossref's record (title, authors and ORCID iDs, year, journal, references) and fills in the dataset's title, authors, paper DOI, description, and the DOIs of the works its methods cite (scales and instruments). If the paper is open access, HuMeta also reads its text (from Unpaywall or the publisher's open copy, only where the site's robots.txt allows), so there's nothing to upload. Otherwise, upload the PDF. Everything filled in stays editable. |
 | **Your data file** | Required | CSV or Excel (.xlsx). One row per participant (or per unit, such as a drawing or a school), with the column names in the first row. An Excel file can have several sheets; you choose the one to describe. Summary rows (totals, percentages) are spotted and left out of the counts. |
 | **The survey, interview protocol, or other instrument** | Strongly recommended | What participants saw or were asked: the questionnaire (PDF or Word, e.g. a Qualtrics or Google Forms export), interview or observation protocol, or coding scheme. HuMeta reads the questions and answer options from it, so it knows which columns answer the same question (such as a "Why do you do these activities?" list) and records the wording exactly. |
-| **The paper or report** | Recommended | A PDF of the article, preprint, draft, thesis, or report, or the survey itself, published or not. HuMeta looks in it for the wording of your survey items, the DOIs of the scales they came from, the article's DOI (if published), the sample size, and the ethics review. Scanned PDF, or no PDF? Paste the table of items instead. |
+| **A data dictionary** | Recommended | A sheet of the data file or a separate file (Step 2). See *Data dictionaries*. |
 | **A few facts** | Required | Title, authors (ORCID iDs optional), year, DOIs for the paper and dataset (only if they have them), who took part, and how ethics review, consent and sharing were handled. HuMeta fills in what it can from the paper. |
 
 Your files stay in your browser session. HuMeta doesn't store them or send them
@@ -149,7 +150,12 @@ the same metadata.
 
 * Choose its kind from the same list as Module 1 (survey, interview,
   observation, ...).
-* For each section, say who wrote it. **Your team's sections** are added with
+* The instrument file from Step 2 is named, with what is and isn't sent (the
+  file itself never is). No file yet? Upload it here: HuMeta fills in wording
+  for items that have none.
+* For each section, say who wrote it. A section from (or adapted from)
+  published instruments can carry **several DOIs**; the DOIs given in Step 3
+  are offered, so they needn't be typed again. **Your team's sections** are added with
   their wording, licensed **CC BY 4.0**. **Sections from published
   instruments** are recorded as links to those instruments (which instrument,
   which items), never copied. That is how studies that used the same published
@@ -175,7 +181,7 @@ the versions together: for an earlier version in the STEMEd+ Commons Library, ch
 new data get their own DOI, and one DOI always points to the latest); otherwise add the link under **Related works**.
 A web address works when there is no DOI; the README notes the date it was checked.
 
-## Data dictionaries (Step 1)
+## Data dictionaries (Step 2)
 
 If the data file has a **data dictionary** on its own sheet, HuMeta finds it, checks it against the data, and uses
 it to answer most of Step 2. Two layouts are read:
@@ -194,8 +200,18 @@ In Step 2, each Variable group becomes a group of questions, with its answer cho
 description as the calculation; ID and demographic columns are recognized; and a Type of **ignore** leaves the column
 out of the shared data.
 
-No dictionary? Step 1 offers **Start a data dictionary**: the file comes back with a *Data Dictionary* sheet under the
+No dictionary? Step 2 offers **Start a data dictionary**: the file comes back with a *Data Dictionary* sheet under the
 columns, labels filled in and Type and Values guessed from the data, for the researcher to finish.
+
+## Step 2: choose how first
+
+Step 2 opens with the choice: **answer HuMeta's questions** (recommended), or
+**upload a filled-in measures template**. For the template, the steps come
+first: download it (pre-filled with every column, and with the groups from a
+data dictionary or survey file when there is one), fill it in, upload it. For
+the questions, a box lists what HuMeta can read (a data dictionary, in the data
+file or a separate file; the instrument; the paper from Step 1a), then the
+questions follow.
 
 ## Guided questions (Step 2)
 

@@ -57,18 +57,20 @@ SENSITIVITY = {
 
 #: What researchers need to upload, and what they get back (shown in Module 7 and the docs)
 WHAT_TO_UPLOAD = [
+    ("The paper's DOI, or the paper", "recommended",
+     "Published? Give the DOI first: HuMeta reads the title, authors and ORCID iDs, and the works the methods cite, "
+     "and, for an open-access paper, its text. Not published, or not open access? Upload the PDF of the article, "
+     "preprint, draft, thesis, or report instead."),
     ("Your data file", "required",
      "CSV or Excel (.xlsx), one row per participant (or per unit, such as a drawing or a school), with the column "
      "names in the first row. Excel files can have several sheets; you choose the one to describe."),
+    ("A data dictionary", "recommended",
+     "What every column holds: its label, the measure or group it belongs to, its type, and what its values mean. A "
+     "sheet of the data file or a separate file. No dictionary? HuMeta helps you start one."),
     ("The survey, interview protocol, or other instrument", "strongly recommended",
-     "What participants actually saw or were asked: the questionnaire (a PDF or Word export from Qualtrics or "
-     "Google Forms is fine), the interview or observation protocol, or the coding scheme. HuMeta reads the questions "
-     "and their answer options from it, so it can tell which columns answer the same question (for example, a "
-     "\"Why do you do these activities?\" list) and record the wording exactly."),
-    ("The paper or report", "recommended",
-     "A PDF of the article, preprint, draft, thesis, or report, or the survey itself: published or not. HuMeta looks "
-     "in it for the wording of your items, the scales they came from, and the article's DOI. Without it, you type the "
-     "item wording yourself."),
+     "What participants actually saw or were asked: a Qualtrics survey file (.qsf) or REDCap data dictionary, or the "
+     "questionnaire, protocol, or coding scheme as a PDF or Word file. HuMeta reads the questions and their answer "
+     "options, so it can tell which columns answer the same question and record the wording exactly."),
     ("A few facts about the study", "required",
      "Title, authors, year, DOIs for the paper and dataset (only if they have them), who took part, and how consent "
      "and ethics review were handled. HuMeta fills in what it can from the paper or report."),
