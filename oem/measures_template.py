@@ -430,6 +430,64 @@ def is_doi(reference: str) -> str:
 
 
 # ------------------------------------------------------------------ into Module 7
+def _slug(text: str) -> str:
+    clean = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", "", text or "")).strip() or (text or "")
+    return naming.slugify(clean, naming.MAX_LENGTH)
+
+
+def match_columns(rows: list[dict], template: dict, lib=None) -> dict[str, dict]:
+    """Which template row describes each data column: {data header: template column}. The data may be the original
+    file or the copy with HuMeta names (as in the package), so a template row matches its column by header, by the
+    header written as a HuMeta name, by the name HuMeta gives it, as the participant ID, or (for write-in "Other"
+    columns) by order."""
+    cols = list(template.get("columns") or [])
+    out: dict[str, dict] = {}
+    used: set[int] = set()
+    headers = [r["original"] for r in rows]
+
+    def take(h, i):
+        out[h] = cols[i]
+        used.add(i)
+
+    exact = {c["header"]: i for i, c in enumerate(cols)}
+    for h in headers:
+        if h in exact and exact[h] not in used:
+            take(h, exact[h])
+    slugs: dict[str, int] = {}
+    for i, c in enumerate(cols):
+        slugs.setdefault(_slug(c["header"]), i)
+        slugs.setdefault(c["header"].strip().lower(), i)
+    for h in headers:
+        if h not in out:
+            i = slugs.get(h.strip().lower(), slugs.get(_slug(h)))
+            if i is not None and i not in used:
+                take(h, i)
+    if len(out) < len(headers) and lib is not None:  # the names HuMeta would give the template's headers
+        try:
+            import pandas as pd
+
+            from oem import published as PD
+            names = PD.suggest(pd.DataFrame([["1"] * len(cols)] * 3, columns=PD.unique_headers([c["header"] for c in cols])),
+                               "", lib)
+            by_name = {r["name"]: i for i, r in enumerate(names)}
+            for h in headers:
+                i = by_name.get(h)
+                if h not in out and i is not None and i not in used:
+                    take(h, i)
+        except Exception:  # noqa: BLE001 - the other ways still apply
+            pass
+    ids = [i for i, c in enumerate(cols) if c["kind"] == "Participant ID" and i not in used]
+    for r in rows:
+        if ids and r["original"] not in out and (r.get("standard") == "participant_id" or r["original"] == "participant_id"):
+            take(r["original"], ids.pop(0))
+    others = [i for i, c in enumerate(cols) if i not in used and _slug(c["header"]).startswith("other")]
+    for h in headers:
+        if others and h not in out and h.lower().startswith("other"):
+            take(h, others.pop(0))
+    place = {id(c): i for i, c in enumerate(cols)}
+    return dict(sorted(out.items(), key=lambda kv: place[id(kv[1])]))  # in the template's order
+
+
 def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dict], dict]:
     """(rows, study additions): Module 7's proposals with the template's answers applied.
 
@@ -438,7 +496,11 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
     additions are construct definitions, published instruments by DOI (or Library instrument, matched by DOI), item
     numbers, and the study's response scales."""
     from oem.catalog import library_dois
-    by_header = {c["header"]: c for c in template.get("columns") or []}
+    by_header = match_columns(rows, template, lib)
+    to_data = {c["header"]: h for h, c in by_header.items()}  # template header -> the data's column
+    template = {**template, "columns": [{**c, "header": h} for h, c in by_header.items()],
+                "measures": {n: {**m, "score_column": to_data.get(m.get("score_column", ""), m.get("score_column", ""))}
+                             for n, m in (template.get("measures") or {}).items()}}
     measures, constructs = template.get("measures") or {}, template.get("constructs") or {}
     doi_to_library = library_dois(lib) if lib is not None else {}
     scales: dict[str, list[tuple[int, str]]] = {}
@@ -481,9 +543,13 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
         c = by_header.get(r["original"])
         if r["original"] in score_of:  # the measure's score column
             name, m = score_of[r["original"]]
+            own = ((c or {}).get("calculation") or "").strip().rstrip(".")
+            if own.lower().startswith("the measure score"):  # the template's prefilled placeholder
+                own = ""
+            how = "" if m["score"].lower().startswith("other") and m.get("score_details") else m["score"]
+            parts = [own] if own else [how, (m.get("score_details") or "").strip().rstrip(".")]
             r.update(include=True, construct=m["construct"] or name, scale="", kind="numeric", measure_kind="Score",
-                     notes=f"Measure score of {name}: {m['score']}" + (f". {m['score_details'].rstrip('.')}." if
-                                                                        m.get("score_details") else "."))
+                     notes=f"Measure score of {name}: " + ". ".join(x for x in parts if x) + ".")
             out.append(r)
             continue
         if c:
@@ -535,6 +601,30 @@ def apply_template(rows: list[dict], template: dict, lib=None) -> tuple[list[dic
             if c.get("recode"):  # the data hold answer labels: their codes, for the renamed copy
                 r["recode"] = c["recode"]
         out.append(r)
+    # Demographic columns the template lists together belong together: a checklist HuMeta split off ('race_eth_aian,
+    # race_eth_asian' apart from the rest) joins the demographic group next to it in the template.
+    by_original = {r["original"]: r for r in out}
+    order = list(by_header)  # the template's order
+    for i, h in enumerate(order):
+        r = by_original.get(h)
+        if not r or by_header[h]["kind"] != "Demographic" or r.get("standard") or r.get("construct") in DEMOGRAPHIC_GROUPS:
+            continue
+        named = next((g for g in DEMOGRAPHIC_GROUPS if naming.slugify(g, 40) in naming.slugify(h, 60)), "")
+        if named:  # 'other_race_and_ethnicity', named for its group
+            r["construct"] = named
+            continue
+        # a write-in "Other" ends its group: look back; a checklist split off its start: look ahead
+        near = order[i - 1::-1] if h.lower().startswith("other") and i else order[i + 1:]
+        for other in near:
+            if by_header[other]["kind"] != "Demographic":
+                break
+            o = by_original.get(other) or {}
+            group = o.get("construct") if o.get("construct") in DEMOGRAPHIC_GROUPS else \
+                "Race and ethnicity" if (o.get("standard") or "").startswith("race_eth") else \
+                "Gender" if o.get("standard") == "gender_identity" else ""
+            if group:
+                r["construct"] = group
+                break
     return out, study
 
 

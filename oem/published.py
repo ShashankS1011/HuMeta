@@ -204,17 +204,24 @@ def group_question(text: str, labels: list[str]) -> str:
 
 
 def group_summary(rows: list[dict]) -> list[dict]:
-    """The groups of columns (by construct), in file order, with the columns they cover: for the page's group table."""
+    """The groups of columns (by construct), in file order, with the columns they cover: for the page's group table.
+
+    Calculated scores (BuiltSum = River + Plants + ...) are listed apart, in ``scores``: they are calculated from the
+    group's items, not items themselves, so ``columns`` and ``count`` cover the items only."""
     out: dict[str, dict] = {}
     for r in included(rows):
         g = r.get("construct") or ""
         if not g or g == "Standard variable":
             continue
-        entry = out.setdefault(g, {"group": g, "letters": [], "labels": [], "question": r.get("group_question", "")})
-        entry["letters"].append(r["column"])
-        entry["labels"].append(r["label"])
+        entry = out.setdefault(g, {"group": g, "letters": [], "labels": [], "scores": [],
+                                   "question": r.get("group_question", "")})
+        if r.get("measure_kind") == "Score":
+            entry["scores"].append(f"{r['column']} {r['original']}")
+        else:
+            entry["letters"].append(r["column"])
+            entry["labels"].append(r["label"])
     for entry in out.values():
-        entry["columns"] = _ranges(entry["letters"])
+        entry["columns"] = _ranges(entry["letters"]) if entry["letters"] else ""
         entry["count"] = len(entry["letters"])
     return list(out.values())
 
@@ -455,11 +462,14 @@ def suggest(df: pd.DataFrame, text: str = "", lib: Library | None = None) -> lis
         h = col.header
         clean = re.sub(r"\s+", " ", re.sub(r"\(.*?\)", "", h)).strip() or h
         name, standard, construct, scale, item_text, sensitivity, notes = "", "", "", "", "", "none", ""
-        if col.kind == "identifier":
+        named = h.strip().lower()  # a column already named by HuMeta (the copy with HuMeta names, uploaded again)
+        if named == "participant_id" or col.kind == "identifier":
             name, standard, construct = "participant_id", "participant_id", "Standard variable"
             notes = "Study code. Never share student numbers, emails, or names."
-        elif AGE_HEADER.match(h):
+        elif named == "age_years" or AGE_HEADER.match(h):
             name, standard, construct, sensitivity = "age_years", "age_years", "Standard variable", "quasi_identifier"
+        elif re.fullmatch(r"race_eth_(aian|asian|black|hisp|mena|nhpi|white)", named):
+            name, standard, construct, sensitivity = named, named, "Standard variable", "quasi_identifier"
         elif col.kind == "binary" and any(re.search(p, h, re.I) for p, _ in RACE_OPTIONS):
             standard = next(v for p, v in RACE_OPTIONS if re.search(p, h, re.I))
             name, construct, sensitivity = standard, "Standard variable", "quasi_identifier"
