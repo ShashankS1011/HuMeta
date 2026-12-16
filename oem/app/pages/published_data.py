@@ -21,6 +21,7 @@ import pandas as pd
 import streamlit as st
 
 from oem import credit, notify, usage
+from oem import datacard as DC
 from oem import doi_lookup as DL
 from oem import glossary as W
 from oem import dictionary as DD
@@ -69,8 +70,13 @@ def _profile():
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.title("7. Describe Existing Data")
+    _open_card_link()
     if st.session_state.get(K + "example"):
         _example_banner()
+    elif st.session_state.get(K + "card"):
+        _card_banner()
+    if st.session_state.get(K + "card_error"):
+        st.warning("✏️ " + st.session_state[K + "card_error"])
     flow = StepFlow(K, STEPS)  # where you are: filled in at the end, once HuMeta knows how far you can go
     with st.container(key=flow.intro_key):  # shown with Step 1 only
         st.markdown(
@@ -242,6 +248,7 @@ def _steps(flow: StepFlow, publish_disabled: bool, publish_hint: str | None) -> 
         st.caption("This is your data dictionary: one row per column you're sharing. Look it over once more; to change "
                    "something, go back to Step 4.")
         st.dataframe(dictionary, hide_index=True, use_container_width=True)
+        _card_preview(files)
         checks = profile_model.validate(json.loads(files["humeta.json"]))
         errors = [i for i in checks if i.severity == "error"]
         if errors:
@@ -374,6 +381,7 @@ def _start() -> None:
             st.caption(f"{what} **Roughly {minutes}.** You can save your answers and come back.")
         with c2:
             st.markdown("**New to this?** Try HuMeta first with made-up data: every step, nothing to upload.")
+            _card_upload()
             if st.button("🍦 Try it with made-up data", key=K + "example_on"):
                 _reset(rerun=False)
                 ss[K + "example"] = True
@@ -383,6 +391,81 @@ def _start() -> None:
                 ss[K + "authors"] = "Example, Rosa\nSample, Sam"
                 usage.count(usage.path(ss.get("app_mode", ""), "try-the-example"), event=True)
                 st.rerun()
+
+
+def _open_card_link() -> None:
+    """The Library card's "Update this card in HuMeta" link (?module=7&card=<record id>): read that deposit's
+    humeta.json once, and fill in Step 3 from it."""
+    ss = st.session_state
+    rid = st.query_params.get("card")
+    if not rid or ss.get(K + "card_link") == rid:
+        return
+    ss[K + "card_link"] = rid
+    try:
+        record = DC.fetch_humeta(rid)
+    except ValueError as error:
+        ss[K + "card_error"] = str(error)
+        return
+    except Exception:  # noqa: BLE001 - network: the researcher can upload the file instead
+        ss[K + "card_error"] = ("HuMeta couldn't read that deposit's humeta.json just now. Download it from your deposit "
+                                "and upload it under *What do you have?*.")
+        return
+    usage.count(usage.path(ss.get("app_mode", ""), "card-link"), event=True)
+    _load_card(record, f"STEMEd+ Library record {rid}")
+
+
+def _card_upload() -> None:
+    """Updating a Library card? Upload the deposit's humeta.json: Step 3 starts from what it says."""
+    ss = st.session_state
+    st.markdown("**Updating a Library card?** Upload the `humeta.json` from your deposit, and Step 3 starts from "
+                "what it says.")
+    upload = st.file_uploader("humeta.json", type=["json"], key=K + "card_file", label_visibility="collapsed")
+    if upload is None:
+        return
+    seen = hashlib.sha256(upload.getvalue()).hexdigest()
+    if ss.get(K + "card_seen") == seen:
+        return
+    ss[K + "card_seen"] = seen
+    try:
+        record = DC.read_humeta(upload.getvalue())
+    except ValueError as error:
+        st.error(str(error))
+        return
+    _load_card(record, upload.name)
+    st.rerun()
+
+
+def _load_card(record: dict, source: str) -> None:
+    ss = st.session_state
+    ss.pop(K + "card_error", None)
+    ss[K + "card"] = {"title": (record.get("resource") or {}).get("title") or "your data set", "source": source}
+    _set_prefill(DC.step3_answers(record), force=True)
+    edits = ss.setdefault(K + "group_edits", {})
+    for group, definition in DC.construct_definitions(record).items():
+        edits.setdefault(group, {"name": group, "question": ""}).setdefault("definition", definition)
+
+
+def _card_banner() -> None:
+    card = st.session_state[K + "card"]
+    with st.container(border=True):
+        st.markdown(f"✏️ **Updating the Library card for *{card['title']}*.** Step 3 is filled in from its "
+                    f"`humeta.json` ({card['source']}): check it there. Upload the data file as before, so HuMeta can "
+                    "describe every column again; the preview in Step 5 shows the updated card. Then add the new files "
+                    "to your deposit as a new version.")
+
+
+def _card_preview(files: dict[str, bytes]) -> None:
+    """Step 5: how the data set will look in the HuMeta Library, from the files just made."""
+    p, lib = _profile(), library()
+    record = json.loads(files["humeta.json"])
+    label = lambda vocab, term: p.label(vocab, term) if term else ""  # noqa: E731
+    html = DC.preview_html(record, files["data-dictionary.csv"].decode("utf-8"), files.get("README.md", b"").decode("utf-8"),
+                           label, lambda cid: (lib.constructs.get(cid) or {}).get("label", cid),
+                           flag="Made-up example" if st.session_state.get(K + "example") else "")
+    with st.expander("👀 Preview: how your data set will look in the HuMeta Library", expanded=True):
+        st.caption("Once you deposit these files in the STEMEd+ Data collection, the HuMeta Library shows this card "
+                   "(updated each morning). Anything missing is listed at the end, with the step that fills it in.")
+        st.html(html)
 
 
 def _example_banner() -> None:
@@ -400,7 +483,9 @@ def _on_start() -> None:
 
 
 def _reset(rerun: bool = True) -> None:
-    """Start Module 7 again: forget every answer, file, and choice."""
+    """Start Module 7 again: forget every answer, file, and choice (and the Library card a link opened)."""
+    if "card" in st.query_params:
+        del st.query_params["card"]
     for key in [k for k in st.session_state if isinstance(k, str) and k.startswith(K)]:
         del st.session_state[key]
     if rerun:
@@ -445,8 +530,10 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
     c1, c2, c3 = st.columns(3)
     year = c1.number_input("Year (of the data)", 1950, 2100, step=1, key=K + "year",
                            **({} if K + "year" in ss else {"value": None}))
-    publisher = c2.text_input("Where the data are (publisher)", value="STEMEd+ Commons", key=K + "publisher")
-    sample = c3.number_input("Number of participants", 0, value=facts.get("sample_size") or n_rows, step=1, key=K + "n")
+    publisher = c2.text_input("Where the data are (publisher)", key=K + "publisher",
+                              **({} if K + "publisher" in ss else {"value": "STEMEd+ Commons"}))
+    sample = c3.number_input("Number of participants", 0, step=1, key=K + "n",
+                             **({} if K + "n" in ss else {"value": facts.get("sample_size") or n_rows}))
     c1, c2 = st.columns(2)
     dataset_doi = c1.text_input("Dataset DOI (if it has one)", key=K + "ddoi", placeholder="10.xxxx/xxxxx",
                                 help=W.explain("doi") + " No DOI yet? Leave it blank: the repository gives you one "
@@ -489,10 +576,14 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
                                placeholder="What the data are, from whom, and how they were collected.")
     keywords = st.text_input("Keywords, separated by commas", key=K + "kw", placeholder="keyword, keyword")
     c1, c2 = st.columns(2)
-    fields = c1.multiselect("Field(s)", [t["id"] for t in p.vocab("research_field")], default=["education"],
-                            format_func=lambda t: p.label("research_field", t), key=K + "fields")
+    fields = c1.multiselect("Field(s)", [t["id"] for t in p.vocab("research_field")],
+                            format_func=lambda t: p.label("research_field", t), key=K + "fields",
+                            **({} if K + "fields" in ss else {"default": ["education"]}))
     roles = c2.multiselect("Who took part", [t["id"] for t in p.vocab("participant_role")],
                            format_func=lambda t: p.label("participant_role", t), key=K + "roles")
+    population = st.text_input("Who took part, in a sentence", key=K + "pop",
+                               placeholder="For example: 212 first-year students in two introductory geology courses",
+                               help="Shown on your data card in the HuMeta Library, under Who took part.")
     designs = st.multiselect("Study design", [t["id"] for t in p.vocab("study_design")],
                              format_func=lambda t: p.label("study_design", t), key=K + "designs",
                              placeholder="For example: cross-sectional, pre/post, qualitative")
@@ -520,6 +611,7 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
             "version_changes": (changes or "").strip() if previous else "",
             "keywords": [k.strip() for k in (keywords or "").split(",") if k.strip()], "fields": fields,
             "participant_roles": roles, "sample_size": int(sample) if sample else None,
+            "population": (population or "").strip(),
             "study_designs": designs, "indigenous_data": indigenous,
             "human_subjects_review": review, "consent": consent, "consent_for_sharing": sharing,
             "identifiability": ident, "access_level": access, "governance_notes": gov or None,
