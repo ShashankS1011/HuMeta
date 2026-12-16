@@ -58,6 +58,10 @@ def _page(root):
             return filled
         if label.startswith("Your instrument"):
             return [survey]
+        if label == "humeta.json" and st.session_state.get("_card"):  # updating a Library card
+            card = Upload(st.session_state["_card"])
+            card.name = "humeta.json"
+            return card
         return None
     st.file_uploader = uploader
     try:
@@ -78,6 +82,25 @@ def test_upload_to_download():
     assert any("Read **9 columns** and **29 rows**" in s.value for s in at.success)
     assert any(s.value.startswith("Ready: metadata for") for s in at.success), [e.value for e in at.error]
     assert [h.value for h in at.header][-1].startswith("Step 6")
+    assert any("how your data set will look in the HuMeta Library" in e.label for e in at.expander)
+
+
+def test_updating_a_library_card_starts_from_its_humeta_json():
+    import json
+    card = {"profile": "humeta", "resource": {"title": "Love for ice cream (made-up example)",
+                                             "creators": [{"name": "Example, Rosa"}], "description": "Made-up survey answers.",
+                                             "keywords": ["ice cream", "humeta:construct:interest"]},
+            "study": {"population": {"participant_roles": ["students"], "description": "Twenty pretend students."},
+                      "ethics": {"human_subjects_review": "exempt"}}}
+    at = AppTest.from_function(_page, args=(ROOT,), default_timeout=60)
+    at.session_state["m7_route"] = "Upload a filled-in measures template (.xlsx)"
+    at.session_state["_card"] = json.dumps(card).encode()
+    at.run()
+    assert not at.exception, [str(e.value) for e in at.exception]
+    assert any("Updating the Library card for *Love for ice cream (made-up example)*" in m.value for m in at.markdown)
+    assert at.session_state["m7_title"] == "Love for ice cream (made-up example)"
+    assert at.session_state["m7_desc"] == "Made-up survey answers." and at.session_state["m7_kw"] == "ice cream"
+    assert at.session_state["m7_pop"] == "Twenty pretend students." and at.session_state["m7_review"] == "exempt"
 
 
 def test_linking_an_instrument_gives_its_item_names():
