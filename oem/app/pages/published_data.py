@@ -272,7 +272,7 @@ def _study_form(facts: dict, n_rows: int, meta: dict | None = None) -> dict:
         st.caption(f"Filled in from the paper's DOI ({meta['doi']}): check and change anything.")
     elif ss.get(K + "lookup_error"):
         st.warning(ss[K + "lookup_error"])
-    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: the study's title")
+    title = st.text_input("Dataset title *", key=K + "title", placeholder="Data for: the paper's title (doi:10.xxxx/xxxxx)")
     authors = st.text_area("Authors *, one per line: Family, Given; ORCID iD (optional)", key=K + "authors",
                            placeholder="Family, Given; 0000-0000-0000-0000\nFamily, Given", height=90)
     c1, c2, c3 = st.columns(3)
@@ -1113,7 +1113,7 @@ def _prefill_from_paper(meta: dict, text: str, force: bool = True) -> None:
     Streamlit forgets a box's value while its step isn't shown; Step 3 puts these in when it appears. ``force`` replaces
     what's there (the researcher asked to read the paper); otherwise only empty boxes are filled."""
     refs = DL.source_references(meta, text)
-    fill = {"title": f"Data for: {meta['title']}",
+    fill = {"title": f"Data for: {meta['title']} (doi:{meta['doi']})",
             "authors": "\n".join(a["name"] + (f"; {a['orcid']}" if a["orcid"] else "") for a in meta["authors"]),
             "pdoi": meta["doi"],
             "sources": "\n".join(f"{r['doi']}   ({DL.ref_label(r)[:110]})" for r in refs),

@@ -288,7 +288,7 @@ def test_paper_doi_fills_in_the_study_details():
     at.button(key="m7_paper_go").click().run()
     assert not at.exception, [str(e.value) for e in at.exception]
     fill = at.session_state["m7_prefill"]  # Step 3 puts these in its boxes when it appears
-    assert fill["title"] == "Data for: Love for ice cream in college students"
+    assert fill["title"] == "Data for: Love for ice cream in college students (doi:10.9999/icecream.2026.1)"
     assert fill["authors"] == "Example, Rosa; 0000-0000-0000-0001\nSample, Sam"
     assert fill["pdoi"] == "10.9999/icecream.2026.1"
     assert fill["sources"].splitlines()[0].startswith("10.9999/lics.2019")
