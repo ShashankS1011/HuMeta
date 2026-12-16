@@ -30,7 +30,7 @@ def test_tick_boxes_are_counted_not_averaged():
     from oem import analysis as A
     lib = Library.load()
     plan = P.normalize(json.loads((EXAMPLES / "ice-cream-project.json").read_text())["module2_plan"], lib)
-    types = {v.name: v.data_type for v in P.build_codebook(lib, plan)}
+    types = {v.name: v.data_type for v in P.build_codebook(lib, plan).variables}
     assert types["flav_vanilla"] == "binary" and types["lics_1"] == "ordinal"
     scales, _, _ = A.match_columns(lib, plan, list(A.example_data(lib, plan).columns))
     assert {s.construct: s.data_type for s in scales} == {"Love for ice cream": "ordinal",
