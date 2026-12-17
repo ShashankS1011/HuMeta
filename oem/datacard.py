@@ -35,6 +35,10 @@ SCORE_NAME = re.compile(r"(^|_)(mean|sum|total|score|avg|average|index)$|(sum|sc
 SCORE_LINE = re.compile(r"^\*\s+\*\*(?P<name>[^*]+)\*\*\s+\((?P<construct>[^)]*)\):\s*(?P<text>.*?)\s*"
                         r"(?:Score column:\s*`(?P<column>[^`]+)`\.?)?\s*$")
 TEXT_TYPES = {"text", "string", "free_text"}
+#: The card's row for HuMeta's standard variables: named the same way in every data set HuMeta describes
+STANDARD_GROUP = "Standard columns"
+#: Families of standard variables, said once: race_eth_aian, race_eth_asian, ... -> "race and ethnicity (6 tick boxes)"
+STANDARD_FAMILIES = {"race_eth_": "race and ethnicity", "gender_": "gender", "sex_": "sex"}
 NUMBER_TYPES = {"numeric", "integer", "decimal"}
 
 
@@ -82,8 +86,8 @@ def answer_summary(values: str) -> str:
 
 def dictionary_groups(text: str, notes: list[dict] | None = None) -> list[dict]:
     """The "What's in the data" table of a data card, from a HuMeta data dictionary (Module 7's data-dictionary.csv):
-    one entry per group of columns, in file order, the study's own groups first and then "Common columns" (standard
-    variables). A file in another shape gives [], and the card lists its variables instead.
+    one entry per group of columns, in file order, the study's own groups first and then "Standard columns" (HuMeta's
+    standard variables, named the same way in every data set, so data sets can be combined). A file in another shape gives [], and the card lists its variables instead.
 
     Each entry: group, columns (letters as ranges; "" if the file has none), count, answers, scores [(variable, how
     it is worked out)], free_text and identifying (variable names)."""
@@ -101,9 +105,9 @@ def dictionary_groups(text: str, notes: list[dict] | None = None) -> list[dict]:
             continue
         name = r.get("construct") or ""
         common = not name or name.lower() == "standard variable"
-        g = groups.setdefault("" if common else name, {"group": "Common columns" if common else name, "letters": [],
+        g = groups.setdefault("" if common else name, {"group": STANDARD_GROUP if common else name, "letters": [],
                                                       "count": 0, "values": [], "types": [], "labels": [], "scores": [],
-                                                      "free_text": [], "identifying": []})
+                                                      "free_text": [], "identifying": [], "variables": []})
         note = by_column.get(var.lower()) or by_column.get((r.get("original_header") or "").lower())
         if note or (not common and SCORE_NAME.search(var)):
             g["scores"].append((var, (note or by_construct.get(name.lower()) or {}).get("text", "")))
@@ -114,6 +118,7 @@ def dictionary_groups(text: str, notes: list[dict] | None = None) -> list[dict]:
         g["values"].append(r.get("values") or "")
         g["types"].append((r.get("type") or "").lower())
         g["labels"].append(r.get("label") or var)
+        g["variables"].append(var)
         if g["types"][-1] in TEXT_TYPES and not common:
             g["free_text"].append(var)
         if (r.get("sensitivity") or "none").lower() not in ("none", ""):
@@ -122,7 +127,7 @@ def dictionary_groups(text: str, notes: list[dict] | None = None) -> list[dict]:
     for key, g in groups.items():
         values = {v for v in g["values"] if v}
         if not key:
-            answers = "; ".join(g["labels"])
+            answers = standard_summary(g["variables"], g["labels"], g["types"])
         elif len(values) == 1:
             answers = answer_summary(values.pop())
         elif not values and set(g["types"]) <= TEXT_TYPES:
@@ -138,8 +143,24 @@ def dictionary_groups(text: str, notes: list[dict] | None = None) -> list[dict]:
         out.append({"group": g["group"], "columns": letter_ranges(g["letters"]) if g["letters"] else "",
                     "count": g["count"], "answers": answers, "scores": scores,
                     "free_text": g["free_text"], "identifying": g["identifying"]})
-    out.sort(key=lambda g: g["group"] == "Common columns")
+    out.sort(key=lambda g: g["group"] == STANDARD_GROUP)  # the study's own groups first
     return out
+
+
+def standard_summary(variables: list[str], labels: list[str], types: list[str]) -> str:
+    """What the standard columns are, in a few words: each family of tick boxes said once.
+    ["participant_id", "age", "race_eth_aian", ...] -> "Participant ID; Age in years; race and ethnicity (6 tick boxes)"."""
+    out, seen = [], set()
+    for var, label, kind in zip(variables, labels, types):
+        family = next((p for p in STANDARD_FAMILIES if var.lower().startswith(p)), None)
+        if family is None:
+            out.append(label)
+        elif family not in seen:
+            seen.add(family)
+            members = [(v, t) for v, t in zip(variables, types) if v.lower().startswith(family)]
+            unit = "tick boxes" if all(t == "binary" for _, t in members) else "columns"
+            out.append(f"{STANDARD_FAMILIES[family]} ({len(members)} {unit})" if len(members) > 1 else label)
+    return "; ".join(out)
 
 
 def score_notes(readme: str) -> list[dict]:
@@ -289,7 +310,10 @@ def preview_html(record: dict, dictionary_text: str, readme: str, label, constru
             rows.append(f'<tr><th>{h(g["group"])}</th><td>{h(cols)}</td><td>{h(g["answers"])}</td><td>{scores}</td></tr>')
         rows = "".join(rows)
         out.append("<h4>What's in the data</h4><table><thead><tr><th>Group of columns</th><th>Columns</th>"
-                   f"<th>Answer options</th><th>Calculated score</th></tr></thead><tbody>{rows}</tbody></table>")
+                   f"<th>Answer options</th><th>Calculated score</th></tr></thead><tbody>{rows}</tbody></table>"
+                   + (f'<p class="note"><b>{STANDARD_GROUP}</b> are the ones HuMeta names the same way in every data set '
+                      "it describes, so data sets can be combined.</p>" if any(g["group"] == STANDARD_GROUP for g in groups)
+                      else ""))
     who = [f["population_description"]] if f["population_description"] else []
     who += [", ".join(roles + levels)] if roles or levels else []
     who += [f"{n} participants."] if n else []
