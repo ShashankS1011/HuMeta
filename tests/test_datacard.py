@@ -63,7 +63,7 @@ def test_whats_in_the_data_from_a_real_module_7_package(package):
     files, _ = package
     groups = {g["group"]: g for g in DC.dictionary_groups(files["data-dictionary.csv"].decode(),
                                                           DC.score_notes(files["README.md"].decode()))}
-    assert list(groups)[-1] == "Common columns"
+    assert list(groups)[-1] == DC.STANDARD_GROUP == "Standard columns"
     love = groups["Love for ice cream"]
     assert (love["columns"], love["count"]) == ("F–J", 5)
     assert love["scores"] == [("lics_mean", "Mean of items. Item 4 is reverse-scored")]
@@ -136,3 +136,17 @@ def test_the_next_steps_upload_humeta_json_with_the_data(package):
     assert "## Every file in the .zip" in start and all(f"`{n}`" in start for n, _ in P.WHAT_YOU_GET)
     readme = files["README.md"].decode()  # the README goes in the deposit: it lists only files that may be there
     assert "`humeta.json`" in readme and "`datacite.json / datacite.xml`" not in readme
+
+
+def test_standard_columns_say_each_family_once():
+    header = "column,original_header,humeta_variable,label,construct,type,values,sensitivity\n"
+    rows = ["A,ID,participant_id,Participant ID,Standard variable,text,,none",
+            "B,Age,age,Age in years,Standard variable,numeric,,quasi_identifier"]
+    rows += [f"{c},{o},race_eth_{v},{o},Standard variable,binary,0 = Not selected; 1 = Selected,quasi_identifier"
+             for c, o, v in (("W", "Asian", "asian"), ("X", "Black", "black"), ("Y", "White", "white"))]
+    rows += ["C,Q1,q1,Question 1,Made-up scale,ordinal,1 = No; 2 = Yes,none"]
+    groups = DC.dictionary_groups(header + "\n".join(rows) + "\n")
+    standard = groups[-1]
+    assert standard["group"] == "Standard columns" and standard["columns"] == "A–B, W–Y" and standard["count"] == 5
+    assert standard["answers"] == "Participant ID; Age in years; race and ethnicity (3 tick boxes)"
+    assert groups[0]["group"] == "Made-up scale"
