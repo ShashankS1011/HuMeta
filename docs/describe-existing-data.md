@@ -72,19 +72,32 @@ of each rating scale (for example 1 = Strongly agree ... 4 = Strongly disagree).
 
 ## What you get
 
-A .zip of metadata files:
+A .zip of metadata files, in three groups. Step 5 shows the same groups next to the download button, and
+`START-HERE.md` lists them too.
+
+**Upload with your data.** Put these four files in the same deposit as the data file.
 
 | File | What it is |
 |---|---|
-| `START-HERE.md` | What to do with the files, step by step (below). For you; don't upload it. |
+| `README.md` | The data described in words: files, variables by construct, scoring, anything still to confirm, privacy notes. |
 | `data-dictionary.csv` | One row per column: original header, HuMeta name, label, construct, type, values, item wording, sensitivity, notes. Opens in Excel. |
-| `README.md` | The data described in words: files, variables by construct, anything still to confirm, privacy notes. |
+| `humeta.json` | The HuMeta description of the data set: design, who took part, constructs, ethics and sharing. The HuMeta Library reads it to make the data set's card, and Module 7 reads it back when you update the card. |
 | `ddi-codebook.xml` | Variable-level metadata (DDI-Codebook 2.5) for data archives and catalogs. |
-| `datacite.json` / `datacite.xml` | Dataset metadata in the DataCite format (the XML needs a dataset DOI). |
-| `humeta.json` | The HuMeta study record, linked to the paper. Opens in Module 1. |
-| `variable-plan.json` | Constructs and measures. Opens in Module 2. |
+
+**Upload too, if you like.** Useful to anyone re-analyzing the data; not needed for the Library card.
+
+| File | What it is |
+|---|---|
 | `codebook.csv` / `codebook.json` | The HuMeta codebook, with metadata codes linking variables across studies. |
 | `crosswalk.csv` | Every original column mapped to its HuMeta name. |
+
+**Keep for yourself.** Don't upload these.
+
+| File | What it is |
+|---|---|
+| `START-HERE.md` | What to do with the files, step by step (below). |
+| `variable-plan.json` | Constructs and measures. Opens in Module 2. |
+| `datacite.json` / `datacite.xml` | Dataset metadata in the DataCite format, for repositories that take it (the XML needs a dataset DOI). Knowledge Commons makes its own from the record's form. |
 
 Example rows of `data-dictionary.csv`:
 
@@ -106,23 +119,28 @@ with your DOIs and HuMeta keywords filled in.
    (names, emails, student numbers); remove or explain summary rows; consider a
    reduced or restricted version if the README lists variables that could
    identify people.
-3. **Upload three files next to your data**: `README.md`,
-   `data-dictionary.csv`, and `ddi-codebook.xml`. Already deposited? On
+3. **Upload four files next to your data**: `README.md` and
+   `data-dictionary.csv` (what people read), `humeta.json` (what the HuMeta
+   Library reads to make the data set's card; without it the card can't say how
+   the data were collected, who took part, or how to use them responsibly), and
+   `ddi-codebook.xml` (what data archives read). Already deposited? On
    Knowledge Commons, open the dataset's record, choose **New version** (or
    **Edit** if it isn't published yet), upload the files, keep the data file,
    and publish. Not deposited yet, published or not? Start a deposit in the
-   STEMEd+ Data collection with the data and these three files; it gives the
+   STEMEd+ Data collection with the data and these four files; it gives the
    data a DOI to cite in your paper.
 4. **Fill in the record's form.** Use the README's *About the data* text as
    the description; add the paper's DOI (once it is out) under **Related works** as
    *Is supplement to*; add the HuMeta keywords (`humeta:construct:...`) under
    **Keywords**, so HuMeta links the data to other studies.
 5. **Put it in the STEMEd+ Commons Library** Data collection, if it isn't
-   there yet, so Module 6 lists it beside related datasets.
-6. **Keep the rest.** `humeta.json` and `variable-plan.json` reopen in Modules
-   1 and 2; `datacite.json`/`.xml` are for repositories that take DataCite
-   metadata; `codebook.csv` and `crosswalk.csv` can be uploaded too. ICPSR,
-   Dataverse and OSF accept `ddi-codebook.xml` as documentation.
+   there yet. By the next morning the data set has a card in the HuMeta
+   Library, and Module 6 lists it beside related datasets. To change the card
+   later, use its **Update this card in HuMeta** link.
+6. **The other files.** `codebook.csv`/`.json` and `crosswalk.csv` can be
+   uploaded too. Keep the rest: `variable-plan.json` reopens in Module 2, and
+   `datacite.json`/`.xml` are for repositories that take DataCite metadata.
+   ICPSR, Dataverse and OSF accept `ddi-codebook.xml` as documentation.
 
 ## Adding to the HuMeta Library
 

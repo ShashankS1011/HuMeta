@@ -114,3 +114,25 @@ def test_only_humeta_json_is_accepted():
     with pytest.raises(ValueError):
         DC.fetch_humeta("../../etc")  # only a record id, never a path or address
     assert DC.read_humeta(b'{"profile": "humeta"}') == {"profile": "humeta"}
+
+
+def test_every_file_in_the_zip_says_what_to_do_with_it(package):
+    files, _ = package
+    grouped = [n for _, _, names in P.FILE_GROUPS for n in names]
+    assert sorted(grouped) == sorted(n for n, _ in P.WHAT_YOU_GET) == sorted(P.WHAT_TO_DO)  # each file in one group
+    for name in grouped:  # and every file named in a group is in the .zip (datacite.xml only once there is a DOI)
+        assert any(part.strip() in files for part in name.split(" / ")), name
+    named = {part.strip() for name in grouped for part in name.split(" / ")}
+    assert set(files) <= named, set(files) - named  # and nothing in the .zip is left out
+    assert set(P.UPLOAD_FILES) == {"README.md", "data-dictionary.csv", "humeta.json", "ddi-codebook.xml"}
+
+
+def test_the_next_steps_upload_humeta_json_with_the_data(package):
+    files, _ = package
+    steps = dict(P.next_steps(json.loads(files["humeta.json"])))
+    upload = steps["Upload four files next to your data"]
+    assert all(f"`{n}`" in upload for n in P.UPLOAD_FILES) and "card" in upload
+    start = files["START-HERE.md"].decode()
+    assert "## Every file in the .zip" in start and all(f"`{n}`" in start for n, _ in P.WHAT_YOU_GET)
+    readme = files["README.md"].decode()  # the README goes in the deposit: it lists only files that may be there
+    assert "`humeta.json`" in readme and "`datacite.json / datacite.xml`" not in readme

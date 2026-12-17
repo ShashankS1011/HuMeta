@@ -76,31 +76,57 @@ WHAT_TO_UPLOAD = [
      "and ethics review were handled. HuMeta fills in what it can from the paper or report."),
 ]
 #: For each file in the package: what to do with it (shown in Step 5, first)
+#: The files in Module 7's .zip, grouped by what to do with them: (heading, one line, file names). The page, START-HERE.md
+#: and the README all use these groups, so every file is accounted for in the same words.
+FILE_GROUPS = [
+    ("Upload with your data", "Put these four files in the same deposit as the data file.",
+     ["README.md", "data-dictionary.csv", "humeta.json", "ddi-codebook.xml"]),
+    ("Upload too, if you like", "Useful to anyone re-analyzing the data; not needed for the Library card.",
+     ["codebook.csv / codebook.json", "crosswalk.csv"]),
+    ("Keep for yourself", "Don't upload these.",
+     ["START-HERE.md", "variable-plan.json", "datacite.json / datacite.xml"]),
+]
+#: Upload with the data: the files the deposit needs (step 3 of the next steps)
+UPLOAD_FILES = FILE_GROUPS[0][2]
+
 WHAT_TO_DO = {
-    "START-HERE.md": "Read it",
-    "data-dictionary.csv": "Open it, check it, and share it with your data",
-    "README.md": "Share it with your data",
-    "ddi-codebook.xml": "Share it with your data; no need to open it",
-    "datacite.json / datacite.xml": "Keep it; you type the same details into the repository's form",
-    "humeta.json": "Keep it; HuMeta can read it back",
-    "variable-plan.json": "Only if you'll use Module 2",
-    "codebook.csv / codebook.json": "Keep it; optional to share",
-    "crosswalk.csv": "Keep it; optional to share",
+    "README.md": "Upload it with your data",
+    "data-dictionary.csv": "Open it, check it, and upload it with your data",
+    "humeta.json": "Upload it with your data; it makes your card in the HuMeta Library",
+    "ddi-codebook.xml": "Upload it with your data; no need to open it",
+    "codebook.csv / codebook.json": "Upload too if you like",
+    "crosswalk.csv": "Upload too if you like",
+    "START-HERE.md": "Read it; don't upload it",
+    "variable-plan.json": "Keep it; open it in Module 2 to plan a follow-up study",
+    "datacite.json / datacite.xml": "Keep it; don't upload it (the repository makes its own from the form)",
 }
 WHAT_YOU_GET = [
-    ("START-HERE.md", "What to do with these files, step by step. For you; don't upload it."),
+    ("README.md", "A plain description of the data and the files, the scoring, and anything still to confirm."),
     ("data-dictionary.csv", "One row per column: original name, HuMeta name, label, construct, type, values, item "
                             "wording, sensitivity, and notes. Opens in Excel. Start here."),
-    ("README.md", "A plain description of the data and the files, the scoring, and anything still to confirm. "
-                  "Upload it with your data."),
+    ("humeta.json", "The HuMeta description of the data set: design, who took part, constructs, ethics and sharing, and "
+                    "links to the paper. The HuMeta Library reads it to make the data set's card (how the data were "
+                    "collected, who took part, how to use them responsibly), and Module 7 reads it back when you update "
+                    "the card."),
     ("ddi-codebook.xml", "Variable-level metadata (DDI-Codebook 2.5) that data archives and catalogs read."),
-    ("datacite.json / datacite.xml", "Dataset metadata in the DataCite format behind DOIs."),
-    ("humeta.json", "The HuMeta study record: design, population, constructs, ethics, and links to the paper."),
-    ("variable-plan.json", "Constructs and measures, ready to open in Module 2."),
     ("codebook.csv / codebook.json", "The HuMeta codebook, with a metadata code linking each variable to its "
                                      "construct and measure across studies."),
     ("crosswalk.csv", "Every original column mapped to its HuMeta variable name."),
+    ("START-HERE.md", "What to do with these files, step by step."),
+    ("variable-plan.json", "Constructs and measures, ready to open in Module 2."),
+    ("datacite.json / datacite.xml", "Dataset metadata in the DataCite format behind DOIs, for repositories that take "
+                                     "it. Knowledge Commons makes its own from the record's form."),
 ]
+
+
+def files_markdown() -> str:
+    """Every file in the .zip under its group, with what it is: for the page and START-HERE.md."""
+    what = dict(WHAT_YOU_GET)
+    out = []
+    for heading, line, names in FILE_GROUPS:
+        out.append(f"**{heading}.** {line}\n\n" + "\n".join(f"* `{n}`: {what[n]}" for n in names))
+    return "\n\n".join(out)
+
 
 ID_HEADER = re.compile(r"^\s*(participant|respondent|student|subject|case|record)?\s*_?\s*id\b|^\s*id\s*\(", re.I)
 AGE_HEADER = re.compile(r"^\s*age(\s*\(years\))?\s*$", re.I)
@@ -1147,7 +1173,8 @@ def readme(rec: dict, rows: list[dict], study: dict, checks) -> str:
     lines += [
               "## The metadata files", "", "Made with the [HuMeta Portal](https://humeta.streamlit.app/), following the "
               "[HuMeta profile](https://github.com/stemedplus/humeta-profile).", "", "| File | What it is |", "|---|---|"]
-    lines += [f"| `{name}` | {what} |" for name, what in WHAT_YOU_GET if name != "START-HERE.md"]
+    shared = UPLOAD_FILES + FILE_GROUPS[1][2]  # files that may sit in the deposit beside this README
+    lines += [f"| `{name}` | {what} |" for name, what in WHAT_YOU_GET if name in shared]
     if study.get("measure_scores"):
         lines += ["", "## How measure scores are determined", ""]
         for name, sc in study["measure_scores"].items():
@@ -1189,18 +1216,21 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
          "Delete the columns you unticked in HuMeta (names, emails, student numbers) and remove or explain summary "
          "rows. If the README lists variables that could identify people, share a version without them or restrict "
          "access to the files."),
-        ("Upload three files next to your data",
+        ("Upload four files next to your data",
          (f"This is a new version of [{previous['identifier']}]({_link(previous)}). "
           + ("Open that record in the STEMEd+ Commons Library and choose **New version**: the new data get their own "
              "DOI, both versions stay together under one DOI that always points to the latest, and the old record "
-             "shows a newer version exists. Upload the new data file with these three files. " if in_commons else
+             "shows a newer version exists. Upload the new data file with these four files. " if in_commons else
              "If you can edit that record, add the new data there as a new version; otherwise start a new deposit "
              "(below) and link it to the old one in the record's form. ") if previous else "")
-         + f"Already deposited? On {record}, add `README.md`, `data-dictionary.csv`, and `ddi-codebook.xml`. On Knowledge "
+         + "The four: `README.md` and `data-dictionary.csv` (what people read), `humeta.json` (what the HuMeta Library "
+         "reads to make your data set's card: without it, the card can't say how the data were collected, who took "
+         "part, or how to use them responsibly), and `ddi-codebook.xml` (what data archives read). "
+         f"Already deposited? On {record}, add the four files. On Knowledge "
          "Commons: open the record, choose **New version** (or **Edit** if it isn't published yet), upload the files, "
          "keep the data file, and publish. Not deposited yet (published or not)? "
          f"[Start a deposit in the STEMEd+ Data collection]({datasets.DATA_DEPOSIT_URL}) and upload the data with these "
-         "three files; the deposit gives the data a DOI to cite in your paper."),
+         "four files; the deposit gives the data a DOI to cite in your paper."),
         (datasets.RESTRICTED_DATA_TITLE,
          "If the data file must be restricted (by consent, ethics approval, or because it could identify people), "
          + datasets.restricted_data_markdown().replace("\n\n", " ").replace("\n", " ")),
@@ -1217,13 +1247,15 @@ def next_steps(rec: dict) -> list[tuple[str, str]]:
                  "your data to other studies of it.")),
         ("Put it in the STEMEd+ Commons Library",
          f"If the record isn't in the [STEMEd+ Data collection]({datasets.DATA_COLLECTION_URL}) yet, submit it to the "
-         "collection from the record's page. Within a day, Module 6 lists it beside related datasets, and each of "
-         "your variables appears in the HuMeta variable catalog, where researchers looking for them can find your data."),
-        ("Keep the rest",
-         "`humeta.json` and `variable-plan.json` are your HuMeta project: open them in Module 1 and Module 2 to change "
-         "anything later. `datacite.json`/`.xml` are for repositories that take DataCite metadata (Knowledge Commons "
-         "makes its own from the form). `codebook.csv` and `crosswalk.csv` help anyone re-analyzing the data; upload "
-         "them too if you like. Other archives (ICPSR, Dataverse, OSF) accept `ddi-codebook.xml` as documentation."),
+         "collection from the record's page. By the next morning, your data set has a card in the "
+         f"[HuMeta Library]({datasets.DATASETS_PAGE_URL}), Module 6 lists it beside related datasets, and each of your "
+         "variables appears in the HuMeta variable catalog, where researchers looking for them can find your data. "
+         "To change the card later, use its **Update this card in HuMeta** link."),
+        ("The other files",
+         "`codebook.csv`/`.json` and `crosswalk.csv` help anyone re-analyzing the data: upload them too if you like. "
+         "Keep the rest for yourself: `variable-plan.json` opens in Module 2 (to plan a follow-up study), and "
+         "`datacite.json`/`.xml` are for repositories that take DataCite metadata (Knowledge Commons makes its own from "
+         "the form). Other archives (ICPSR, Dataverse, OSF) accept `ddi-codebook.xml` as documentation."),
     ]
 
 
@@ -1232,6 +1264,7 @@ def start_here(rec: dict) -> str:
     lines = ["# Start here: what to do with these files", "",
              "For you, not for upload. Made by the HuMeta Portal, Module 7.", ""]
     lines += [f"{n}. **{t}.** {b}\n" for n, (t, b) in enumerate(next_steps(rec), 1)]
+    lines += ["## Every file in the .zip", "", files_markdown(), ""]
     return "\n".join(lines)
 
 
