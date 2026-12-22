@@ -619,7 +619,8 @@ def render_help_box() -> None:
         st.markdown("**With a free GitHub account, to comment**")
         st.markdown("- [Check one theory in your field](https://github.com/stemedplus/humeta-library/issues/28)\n"
                     "- [Check one fact against a paper](https://github.com/stemedplus/humeta-library/issues/29)\n"
-                    "- [Improve the questions for education studies](https://github.com/stemedplus/HuMeta/issues/135)")
+                    "- [Improve the questions for education studies](https://github.com/stemedplus/HuMeta/issues/135)\n"
+                    "- [Spot one design problem on a page](https://github.com/stemedplus/HuMeta/issues/138)")
         st.markdown("All tasks: [HuMeta](" + NO_CODING_ISSUES["HuMeta"] + ") · [HuMeta Library]("
                     + NO_CODING_ISSUES["HuMeta Library"] + "). Everyone who helps is credited, if they like, on the "
                     "[Contributors page](https://stemedplus.github.io/humeta-library/contributors/).")
