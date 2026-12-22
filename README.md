@@ -6,6 +6,8 @@ An open-source, community-driven web app that helps researchers in the **social 
 
 ![Module 1 of the HuMeta Portal: a short header, seven step buttons, a row of ways to start, and the first question](docs/images/portal-module-1.png)
 
+<a id="for-developers"></a>
+
 ## 🧑‍💻 For developers
 
 HuMeta is plain Python: a [Streamlit](https://streamlit.io/) app on top of a core library with no Streamlit in it.
@@ -29,6 +31,8 @@ Help is welcome, and you don't need to know metadata standards to start.
   to claim it, or open an issue to propose your own.
 - **Credit:** code contributors are named on the
   [Contributors page](https://stemedplus.github.io/humeta-library/contributors/) and in release notes.
+
+<a id="no-coding"></a>
 
 ## 🙋 No coding? Help in 10 minutes
 
