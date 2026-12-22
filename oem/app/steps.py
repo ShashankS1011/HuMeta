@@ -136,7 +136,7 @@ class StepFlow:
 
 @dataclass(frozen=True)
 class Choice:
-    """One card in a module's "How do you want to start?" row: a button, a pop-over (``body`` draws inside it), or,
+    """One card in a module's "How do you want to start?" row: a button, a link, a pop-over (``body`` draws inside it), or,
     with ``here``, the default path the page already shows ("You're here")."""
     emoji: str
     title: str
@@ -148,6 +148,7 @@ class Choice:
     popover: str = ""
     body: Callable | None = None
     here: bool = False
+    link: str = ""  # with ``button``: a link (another site) instead of a button that does something here
 
 
 def module_intro(badges: list[str], sentence: str) -> None:
@@ -174,6 +175,8 @@ def start_choices(choices: list[Choice], question: str = "How do you want to sta
                 with st.popover(c.popover, use_container_width=True):
                     if c.body:
                         c.body()
+            elif c.button and c.link:
+                st.link_button(c.button, c.link, use_container_width=True)
             elif c.button:
                 st.button(c.button, key=c.key, on_click=c.on_click, args=c.args, use_container_width=True)
 
