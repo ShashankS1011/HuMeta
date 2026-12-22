@@ -30,7 +30,8 @@ from oem.app.common import (APP_DIR, render_credit_fields, render_notify_field, 
                             navigate_to_module, render_project_download, safe_slug)
 from oem.app import example as EX
 from oem.app.profile_form import current_record, library, store_record
-from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
+from oem.app.steps import (Choice, Step, StepFlow, glossary_note, glossary_sidebar, module_intro, module_notes,
+                            start_choices)
 
 KIND_ORDER = ["theory", "lens", "own", "exploratory"]
 KIND_PREFIX = {"theory": "Theory", "lens": "Lens", "own": "Own", "exploratory": "Exploratory"}
@@ -131,11 +132,11 @@ SUGGESTIONS = {"framework": "A theory or framework", "instrument": "An instrumen
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     lib = library()
     st.header("2. Theory and Measures")
-    st.caption(
-        "Plan what your study measures: a theory if you have one, the constructs you study, measures for them, and "
-        "other variables such as demographics. The result is your variable plan and its codebook. Save it in Step 6 "
-        "to carry it into Module 3."
-    )
+    module_intro([":material/format_list_numbered: 6 short steps", ":material/check: Every step optional",
+                  ":material/save: Save needs one idea or one variable"],
+                 "Plan what your study measures: a theory if you have one, the ideas (constructs) you study, how you'll "
+                 "measure each one, and other variables such as age. You get a variable plan and its codebook, which "
+                 "Module 3 picks up.")
     plan_tab, suggest_tab = st.tabs(TABS)
     with plan_tab:
         _plan(lib, publish_disabled, publish_hint)
@@ -232,15 +233,16 @@ def _plan(lib, publish_disabled: bool, publish_hint: str | None) -> None:
     record = current_record()
     flow = StepFlow("m2_", STEPS, example_key=EX.FLAG)
     with st.container(key=flow.intro_key):  # shown with Step 1 only
-        EX.offer("m2")
-        st.markdown("Six short steps, **every one optional**: do what's easy now and come back to the rest. You'll "
-                    "say **what your study is about** (the ideas it measures), **how you'll measure each one** (a "
-                    "survey, your own questions, or codes), and **what else you'll record** (such as age). To save, "
-                    "you need at least one idea (Step 2) or one variable (Step 4).")
-        if record is None:
-            st.info("Tip: save your study profile in Module 1 first. This module then suggests variables for your "
-                    "study.")
-        glossary_hint()
+        if not EX.active():
+            start_choices([
+                Choice("🧭", "Start your plan", "Begin with Step 1 just below: a theory, or skip it.", here=True),
+                EX.choice("m2"),
+                Choice("📝", "No study profile yet?", "Describe your study in Module 1 first, and this module suggests "
+                       "variables for it.", button="Go to Module 1", key="m2_start_to_m1", on_click=navigate_to_module,
+                       args=("1. Describe Your Study",)) if record is None else None,
+                Choice("💡", "Know a theory or instrument?", f"Recommend it for everyone in the **{TABS[1]}** tab, "
+                       "at the top of this module.", here=False),
+            ])
     glossary_sidebar()
 
     plan = P.empty_plan()
@@ -646,6 +648,15 @@ def _plan(lib, publish_disabled: bool, publish_hint: str | None) -> None:
         st.session_state["m2_pending"] = plan
         _share(lib, plan, book, publish_disabled, publish_hint)
     flow.finish()
+    module_notes("what you'll plan, and the words HuMeta uses", _notes)
+
+
+def _notes() -> None:
+    st.markdown("Six short steps, **every one optional**: do what's easy now and come back to the rest. You'll say "
+                "**what your study is about** (the ideas it measures), **how you'll measure each one** (a survey, your "
+                "own questions, or codes), and **what else you'll record** (such as age). To save, you need at least "
+                "one idea (Step 2) or one variable (Step 4). Save in Step 6 to carry the plan into Module 3.")
+    glossary_note()
 
 
 NEW_CONSTRUCT = "New construct: "
