@@ -2,7 +2,9 @@
 
 Thank you for helping build shared infrastructure for research in education, the social sciences, and the humanities.
 You do not need to be a programmer to contribute: researchers who add or check
-instrument records are as important as people who write code.
+instrument records are as important as people who write code. **No coding?** Start at
+[humeta.streamlit.app/?help](https://humeta.streamlit.app/?help) or pick a task labelled
+[`no coding needed`](https://github.com/stemedplus/HuMeta/issues?q=is%3Aopen+label%3A%22no+coding+needed%22) ([in the HuMeta Library too](https://github.com/stemedplus/humeta-library/issues?q=is%3Aopen+label%3A%22no+coding+needed%22)): 5–45 minutes each, most with no GitHub account.
 
 By participating you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 

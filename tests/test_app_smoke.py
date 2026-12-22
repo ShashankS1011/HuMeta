@@ -75,6 +75,18 @@ def test_module_1_points_published_studies_to_module_7():
     assert at.session_state["app_mode"] == "7. Describe Existing Data"
 
 
+def test_help_link_opens_the_no_coding_box():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.query_params["help"] = ""
+    at.run()
+    assert not _errors(at)
+    box = next(e for e in at.sidebar.expander if e.label.startswith("🙋 Help shape HuMeta"))
+    assert box.proto.expanded
+    at.button(key="help_m7").click().run()
+    assert not _errors(at)
+    assert at.session_state["app_mode"] == "7. Describe Existing Data"
+
+
 def test_link_opens_a_module():
     at = AppTest.from_file(APP, default_timeout=60)
     at.query_params["module"] = "7"

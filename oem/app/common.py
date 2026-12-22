@@ -592,6 +592,39 @@ def render_beta_banner() -> None:
             st.rerun()
 
 
+NO_CODING_ISSUES = {  # the "no coding needed" label in each repository
+    "HuMeta": "https://github.com/stemedplus/HuMeta/issues?q=is%3Aopen+label%3A%22no+coding+needed%22",
+    "HuMeta Library": "https://github.com/stemedplus/humeta-library/issues?q=is%3Aopen+label%3A%22no+coding+needed%22",
+}
+
+
+def render_help_box() -> None:
+    """In the sidebar, near the top: small ways to help that need no code, most with no GitHub account. Open when the
+    visitor came from a link ending in ?help (for emails and the STEMEd+ website)."""
+    opened = "help" in st.query_params
+    if opened and not st.session_state.get("_help_counted"):
+        st.session_state["_help_counted"] = True
+        usage.count(usage.path("link", "help"), event=True)
+    with st.expander("🙋 Help shape HuMeta: 10 minutes, no coding", expanded=opened):
+        st.caption("For STEMEd+ members, and any education, social science, or arts & humanities researcher.")
+        st.markdown("**Right here, no GitHub account needed**")
+        st.button("🍦 Try the example, then tell us one confusing thing", key="help_example", on_click=navigate_to_module,
+                  args=("1. Describe Your Study",), use_container_width=True)
+        st.button("📚 Upload your data: HuMeta writes its metadata", key="help_m7", on_click=navigate_to_module,
+                  args=("7. Describe Existing Data",), use_container_width=True)
+        st.button("💡 Recommend a theory or survey your field uses", key="help_suggest", on_click=navigate_to_module,
+                  args=("2. Theory and Measures",), use_container_width=True)
+        st.caption("Tell us what you found with **Send feedback about this page**, at the bottom of any page. The "
+                   "recommendation form is Module 2's **Suggest to the library** tab.")
+        st.markdown("**With a free GitHub account, to comment**")
+        st.markdown("- [Check one theory in your field](https://github.com/stemedplus/humeta-library/issues/28)\n"
+                    "- [Check one fact against a paper](https://github.com/stemedplus/humeta-library/issues/29)\n"
+                    "- [Improve the questions for education studies](https://github.com/stemedplus/HuMeta/issues/135)")
+        st.markdown("All tasks: [HuMeta](" + NO_CODING_ISSUES["HuMeta"] + ") · [HuMeta Library]("
+                    + NO_CODING_ISSUES["HuMeta Library"] + "). Everyone who helps is credited, if they like, on the "
+                    "[Contributors page](https://stemedplus.github.io/humeta-library/contributors/).")
+
+
 def render_module_bar() -> None:
     """The top of every module: the portal's name and a one-line beta note, in place of the full title and notice
     (those are on the About page)."""

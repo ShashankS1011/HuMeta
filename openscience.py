@@ -12,7 +12,7 @@ import json
 from oem import feedback
 from oem import usage
 from oem.app import example
-from oem.app.common import (ABOUT, HUMETA_PAGE, PARTS, render_beta_banner, render_module_bar, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
+from oem.app.common import (ABOUT, HUMETA_PAGE, PARTS, render_beta_banner, render_help_box, render_module_bar, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
 from oem.app.pages import (
     analytics,
     data_repository,
@@ -56,6 +56,7 @@ with st.sidebar:
         for module in info["modules"]:
             st.button(module, key=f"nav_{module}", use_container_width=True, on_click=navigate_to_module,
                       args=(module,), type="primary" if st.session_state["app_mode"] == module else "secondary")
+    render_help_box()
 app_mode = st.session_state["app_mode"]
 scroll_to_top_on_new_module(app_mode)
 usage.count_module(app_mode)  # anonymous counts, only when GOATCOUNTER_TOKEN is set (oem/usage.py)
