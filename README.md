@@ -30,6 +30,13 @@ Help is welcome, and you don't need to know metadata standards to start.
 - **Credit:** code contributors are named on the
   [Contributors page](https://stemedplus.github.io/humeta-library/contributors/) and in release notes.
 
+## 🙋 No coding? Help in 10 minutes
+
+STEMEd+ members, and any education, social science, or arts & humanities researcher: try the made-up example and tell
+us what confused you, let Module 7 describe a data file you already have, recommend a theory your field uses, or check
+one theory or one fact against a paper. Start at **[humeta.streamlit.app/?help](https://humeta.streamlit.app/?help)**,
+or see every task labelled [`no coding needed`](https://github.com/stemedplus/HuMeta/issues?q=is%3Aopen+label%3A%22no+coding+needed%22) (and [in the HuMeta Library](https://github.com/stemedplus/humeta-library/issues?q=is%3Aopen+label%3A%22no+coding+needed%22)).
+
 ## 🤝 Community
 
 The project is open source and welcomes contributors: researchers drafting field modules or adding instruments, librarians and data curators, and developers.
