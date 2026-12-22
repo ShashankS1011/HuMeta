@@ -20,11 +20,12 @@ from oem import analysis as A
 from oem import plan as P
 from oem import recommend as R
 from oem import credit, notify
-from oem.app.common import (current_project, notify_token, open_review_pull_request, public_submission_warning,
+from oem.app.common import (current_project, navigate_to_module, notify_token, open_review_pull_request, public_submission_warning,
                              render_credit_fields, render_notify_field)
 from oem.app import example as EX
 from oem.app.profile_form import library
-from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
+from oem.app.steps import (Choice, Step, StepFlow, glossary_note, glossary_sidebar, module_intro, module_notes,
+                            start_choices)
 
 PRIVATE = "Upload my dataset (.csv): analyzed in this session only, never stored"
 EXAMPLE = "Use example data (synthetic, not research data)"
@@ -56,20 +57,36 @@ STEPS = [
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     lib = library()
     st.header("5. Descriptive & Scale Analytics")
+    module_intro([":material/format_list_numbered: 5 steps", ":material/lock: Your file stays in this session",
+                  ":material/code: R script included"],
+                 "Analyze your data by what it measures, using your Module 2 plan: averages, scores and reliability "
+                 "for each measure, then correlations, group and time-point comparisons, and regressions.")
     flow = StepFlow("m5_", STEPS, example_key=EX.FLAG)
     with st.container(key=flow.intro_key):  # shown with Step 1 only
-        EX.offer("m5")
-        st.markdown(
-            "Analyze your data **by what it measures**, using the plan from Module 2: each measure gets averages, a "
-            "score, and its reliability; then you can correlate scores, compare groups or time points, test "
-            "associations, and run regressions. Statistics come from pingouin, a peer-reviewed open-source package, "
-            "and you can download an R script that reproduces them.")
-        glossary_hint()
+        if not EX.active():
+            has_plan = bool(P.normalize(current_project().get("module2_plan"), lib)["measures"])
+            start_choices([
+                Choice("📊", "Analyze your data", "Begin with Step 1 just below: upload a file, or use made-up data.",
+                       here=True),
+                EX.choice("m5"),
+                None if has_plan else
+                Choice("🧭", "No variable plan yet?", "Make one in Module 2, and this module matches your columns to "
+                       "it.", button="Go to Module 2", key="m5_to_m2", on_click=navigate_to_module,
+                       args=("2. Theory and Measures",)),
+            ])
     glossary_sidebar()
     _steps(flow, lib, publish_disabled, publish_hint)
     if flow.finish() == flow.reached:  # the last step you can reach: other tools, and suggest an analysis
         _other_tools()
         _recommend_analysis(publish_disabled, publish_hint)
+    module_notes("how the statistics are done, and the words HuMeta uses", _notes)
+
+
+def _notes() -> None:
+    st.markdown("Statistics come from [pingouin](https://pingouin-stats.org/), a peer-reviewed open-source package, and "
+                "Step 5 downloads an R script that reproduces them on your own computer. Your file is read into memory "
+                "for this browser session only: it isn't saved, uploaded, or shared.")
+    glossary_note()
 
 
 def _steps(flow, lib, publish_disabled: bool, publish_hint: str | None) -> None:
