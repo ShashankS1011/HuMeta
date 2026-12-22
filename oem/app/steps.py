@@ -122,7 +122,7 @@ class StepFlow:
                         c2.caption(self.steps[n - 1].waiting)
         hide = [f".st-key-{p}step_{n}" for n in range(1, n_steps + 1) if n != current]
         hide += [f".st-key-{self.intro_key}"] if current > 1 else []
-        st.html("<style>" + ", ".join(hide) + " {display: none !important;}</style>")
+        st.html("<style>" + ", ".join(hide) + " {display: none !important;}" + phone_row(f".st-key-{p}where") + "</style>")
         counted = ss.setdefault(p + "counted", set())
         if current not in counted:  # how far people get: anonymous, only when counting is on (oem/usage.py)
             counted.add(current)
@@ -151,6 +151,18 @@ class Choice:
     link: str = ""  # with ``button``: a link (another site) instead of a button that does something here
 
 
+def phone_row(container: str, width: str = "auto") -> str:
+    """CSS: on a phone, keep a row of columns in ``container`` side by side, scrolling sideways, instead of stacking
+    them into a tall column (Streamlit's default under 640 px). Used for the step buttons and the start row."""
+    return ("@media (max-width: 640px) {"
+            f"{container} [data-testid=stHorizontalBlock] {{flex-wrap: nowrap !important; overflow-x: auto; "
+            "gap: .5rem !important; padding-bottom: .4rem; scroll-snap-type: x proximity;}"
+            f"{container} [data-testid=stColumn] {{flex: 0 0 {width} !important; width: {width} !important; "
+            "min-width: 0 !important; scroll-snap-align: start;}"
+            f"{container} [data-testid=stColumn] button p {{white-space: nowrap;}}"
+            "}")
+
+
 def module_intro(badges: list[str], sentence: str) -> None:
     """Under a module's heading: a few short badges (how long, what's required, privacy) and one sentence on what the
     module is for. Everything else goes in the module's Notes at the bottom (module_notes)."""
@@ -165,7 +177,12 @@ def start_choices(choices: list[Choice], question: str = "How do you want to sta
     if not choices:
         return
     st.markdown(f"**{question}**")
-    for col, c in zip(st.columns(max(4, len(choices))), choices):
+    # Fewer than four cards leave empty columns (cards keep their width on a laptop); a phone doesn't show those
+    blanks = (f"@media (max-width: 640px) {{.st-key-start_row [data-testid=stColumn]:nth-child(n+{len(choices) + 1}) "
+              "{display: none !important;}}" if len(choices) < 4 else "")
+    st.html("<style>" + phone_row(".st-key-start_row", "15rem") + blanks + "</style>")
+    row = st.container(key="start_row")
+    for col, c in zip(row.columns(max(4, len(choices))), choices):
         with col.container(border=True):
             st.markdown(f"{c.emoji} **{c.title}**")
             st.caption(c.text)
