@@ -69,6 +69,15 @@ def banner() -> None:
         c2.button("Stop the example", key="example_stop", on_click=stop, use_container_width=True)
 
 
+def choice(where: str):
+    """The example as a card in a module's "How do you want to start?" row (steps.start_choices); None while it's on."""
+    from oem.app.steps import Choice
+    if active():
+        return None
+    return Choice("🍦", "Try the example", "A made-up study, *Love for Ice Cream*, filled in. Your own work is put aside "
+                  "until you stop.", button="Try the example", key=f"example_start_{where}", on_click=start)
+
+
 def offer(where: str) -> None:
     """A box in a module's introduction: try every module with the made-up study."""
     if active():
