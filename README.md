@@ -2,6 +2,34 @@
 
 An open-source, community-driven web app that helps researchers in the **social sciences, humanities, and education** describe, align, and share study metadata using one open standard, **HuMeta: The Social Science, Humanities, and Education Study Metadata Profile**. It runs on Streamlit Community Cloud with **no database**: private work stays with the researcher, and public records live in this GitHub repository after maintainer review.
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/stemedplus/HuMeta?quickstart=1)
+
+![Module 1 of the HuMeta Portal: a short header, seven step buttons, a row of ways to start, and the first question](docs/images/portal-module-1.png)
+
+## 🧑‍💻 For developers
+
+HuMeta is plain Python: a [Streamlit](https://streamlit.io/) app on top of a core library with no Streamlit in it.
+Help is welcome, and you don't need to know metadata standards to start.
+
+- **Run it in two minutes, nothing to install:** click **Open in GitHub Codespaces** above. Dependencies install,
+  and the portal opens in a preview tab. Or run it on your computer (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Where things are:**
+  - `oem/`: the core, with no Streamlit: the HuMeta profile (`profile.py`), exports (`ddi.py`, DataCite in
+    `profile.py`), the variable plan and codebook (`plan.py`, `codebook.py`), statistics (`analysis.py`), reading
+    existing data (`published.py`, `dictionary.py`). Most of the tests are here, and so are most good first tasks.
+  - `oem/app/`: the screens. `openscience.py` is the entry point; each module is a page in `oem/app/pages/`;
+    `oem/app/steps.py` draws the step buttons, the start row, and the Notes at the bottom of each module.
+  - `standard/humeta/`: the pinned copy of the [HuMeta profile](https://github.com/stemedplus/humeta-profile).
+- **Checks:** `python -m pytest -v` (opens every page headlessly too) and
+  `ruff check --select F,E9 openscience.py oem tests scripts`. A pull request that changes the screens also gets
+  **screenshots** of every module, laptop and phone, saved on the `pr-screenshots` branch.
+- **Pick something up:** issues labelled
+  [`good first issue`](https://github.com/stemedplus/HuMeta/issues?q=is%3Aopen+label%3A%22good+first+issue%22) and
+  [`help wanted`](https://github.com/stemedplus/HuMeta/issues?q=is%3Aopen+label%3A%22help+wanted%22). Comment on one
+  to claim it, or open an issue to propose your own.
+- **Credit:** code contributors are named on the
+  [Contributors page](https://stemedplus.github.io/humeta-library/contributors/) and in release notes.
+
 ## 🤝 Community
 
 The project is open source and welcomes contributors: researchers drafting field modules or adding instruments, librarians and data curators, and developers.
