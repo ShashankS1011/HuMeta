@@ -12,7 +12,7 @@ import json
 from oem import feedback
 from oem import usage
 from oem.app import example
-from oem.app.common import (ABOUT, HUMETA_PAGE, PARTS, render_beta_banner, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
+from oem.app.common import (ABOUT, HUMETA_PAGE, PARTS, render_beta_banner, render_module_bar, scroll_to_top_on_new_module, auth_is_configured, render_feedback_box, current_project, empty_project, navigate_to_module, parse_project_file, render_project_download, render_value_card, researcher_display_name, researcher_sign_in_label, sign_in_providers, STUDY_PATH, researcher_is_signed_in, use_published_library, value_propositions)
 from oem.app.pages import (
     analytics,
     data_repository,
@@ -138,10 +138,15 @@ with st.sidebar:
         "[Source code](https://github.com/stemedplus/HuMeta)"
     )
 
-st.title("🔬 HuMeta Portal")
-st.caption("Built on HuMeta: The Social Science, Humanities, and Education Study Metadata Profile")
-st.caption("Study metadata aligned with DataCite, Dublin Core, DDI, schema.org, and ERIC, with an open instrument library.")
-render_beta_banner()
+# The full title and beta notice on the About page; on a module, one quiet line, so its first question comes soon.
+if app_mode == ABOUT:
+    st.title("🔬 HuMeta Portal")
+    st.caption("Built on HuMeta: The Social Science, Humanities, and Education Study Metadata Profile")
+    st.caption("Study metadata aligned with DataCite, Dublin Core, DDI, schema.org, and ERIC, with an open instrument "
+               "library.")
+    render_beta_banner()
+else:
+    render_module_bar()
 
 if app_mode == "About this app":
     st.header("🔬 Accelerating Research in Education, the Social Sciences, and the Humanities")
@@ -158,18 +163,8 @@ if app_mode == "About this app":
             if value_card[3] in info["modules"]:
                 render_value_card(value_card, show_open_button=True)
 else:
-    st.button(
-        "← About this app",
-        key="back_to_about",
-        on_click=navigate_to_module,
-        args=("About this app",)
-    )
-    active_card = next(card for card in value_propositions if card[3] == app_mode)
-    render_value_card(active_card)
     if app_mode != "7. Describe Existing Data":  # Module 7 has its own example
         example.banner()
-
-st.markdown("---")
 
 # Nothing private is stored by the app, so every module is fully usable without
 # signing in. Sign-in is required only to submit items for public review.
@@ -192,5 +187,8 @@ PAGES = {
 
 if app_mode in PAGES:
     PAGES[app_mode](signed_in=signed_in, publish_disabled=publish_disabled, publish_hint=publish_hint)
+    # What the module does, for anyone who wants it: at the bottom, not between the visitor and the first question
+    with st.expander("About this module: what it does and what you'll get", expanded=False):
+        render_value_card(next(card for card in value_propositions if card[3] == app_mode))
 
 render_feedback_box(app_mode)

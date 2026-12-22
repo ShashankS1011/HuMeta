@@ -1,0 +1,59 @@
+name: Screenshots
+
+# For pull requests that change how the portal looks: opens the app and saves screenshots of the About page and each
+# module's opening screen (laptop and phone sizes), to download from the run's Summary page under "Artifacts". For pull
+# requests from this repository they are also saved on the pr-screenshots branch, in a folder named for the pull request,
+# so they can be viewed on GitHub without downloading.
+on:
+  pull_request:
+    paths: ["openscience.py", "oem/app/**", "scripts/screenshots.py", ".github/workflows/screenshots.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write  # only to save the screenshots on the pr-screenshots branch
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install the app and a browser
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt playwright
+          python -m playwright install --with-deps chromium
+      - name: Start the app
+        run: |
+          streamlit run openscience.py --server.headless true --server.port 8501 > streamlit.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:8501/_stcore/health && break; sleep 2; done
+      - name: Take screenshots
+        run: python scripts/screenshots.py http://localhost:8501 screenshots
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: screenshots
+          path: |
+            screenshots/
+            streamlit.log
+          retention-days: 14
+      - name: Save them on the pr-screenshots branch
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git clone --quiet --depth 1 --branch pr-screenshots "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" shots \
+            || { git init --quiet shots && git -C shots checkout --quiet --orphan pr-screenshots \
+                 && git -C shots remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"; }
+          rm -rf "shots/pr-${PR}" && mkdir -p "shots/pr-${PR}" && cp screenshots/*.png "shots/pr-${PR}/"
+          git -C shots add -A && git -C shots commit --quiet -m "Screenshots for pull request ${PR}" || exit 0
+          git -C shots push --quiet origin pr-screenshots

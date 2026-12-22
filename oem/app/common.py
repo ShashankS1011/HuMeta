@@ -592,6 +592,13 @@ def render_beta_banner() -> None:
             st.rerun()
 
 
+def render_module_bar() -> None:
+    """The top of every module: the portal's name and a one-line beta note, in place of the full title and notice
+    (those are on the About page)."""
+    st.caption("🔬 **HuMeta Portal** · :orange-badge[Beta] Rough edges expected: tell us with **Send feedback about "
+               "this page** at the bottom.")
+
+
 def render_credit_fields(key: str, *, for_feedback: bool = False) -> dict:
     """'Credit me' fields for a contribution form: name, optional ORCID iD, and listing (on by default).
 
@@ -723,11 +730,7 @@ def render_value_card(
     with st.container(border=True):
         card_label, card_content = st.columns([1.4, 3.6], vertical_alignment="center")
         with card_label:
-            if st.session_state.get("app_mode") == module:
-                st.success("Current module")
-                st.markdown(f"### {module_title}")
-            else:
-                st.markdown(f"#### {module_title}")
+            st.markdown(f"#### {module_title}")
         with card_content:
             st.markdown(f"**{solution_title}**")
             st.markdown(description)

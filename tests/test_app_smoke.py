@@ -51,6 +51,19 @@ def test_beta_banner_shows_until_dismissed():
     assert not any("Beta: an early release" in m.value for m in at.markdown), "beta notice still shown after Got it"
 
 
+def test_module_pages_open_with_a_short_header():
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    at.session_state["app_mode"] = "1. Describe Your Study"
+    at.run()
+    assert not _errors(at)
+    text = " ".join(m.value for m in at.markdown)
+    assert "Beta: an early release" not in text, "the full beta notice belongs on the About page only"
+    assert "How do you want to start?" in text
+    assert any("About this module" in e.label for e in at.expander)
+    assert any(e.label.startswith("Notes: the HuMeta profile") for e in at.expander)
+
+
 def test_module_1_points_published_studies_to_module_7():
     at = AppTest.from_file(APP, default_timeout=60)
     at.run()

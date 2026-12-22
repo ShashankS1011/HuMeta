@@ -99,8 +99,8 @@ class StepFlow:
         visited.add(current)
         here = self.steps[current - 1]
         with self.top:
-            example = " · 🍦 Example (made-up data)" if self.example else ""
-            st.progress(current / n_steps, text=f"**Step {current} of {n_steps}** · {here.title}{example}")
+            # The step buttons already say which step this is; the bar says so only for the example
+            st.progress(current / n_steps, text="🍦 **Example** (made-up data)" if self.example else None)
             cols = st.columns(n_steps)
             for n, s in enumerate(self.steps, 1):
                 done = n in visited and n < self.reached and n != current  # seen, and finished enough to go on
