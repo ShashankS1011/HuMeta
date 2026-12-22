@@ -102,7 +102,7 @@ class StepFlow:
         with self.top:
             # The step buttons already say which step this is; the bar says so only for the example
             st.progress(current / n_steps, text="🍦 **Example** (made-up data)" if self.example else None)
-            cols = st.columns(n_steps)
+            cols = st.container(key="step_buttons").columns(n_steps)
             for n, s in enumerate(self.steps, 1):
                 done = n in visited and n < self.reached and n != current  # seen, and finished enough to go on
                 cols[n - 1].button(("✅ " if done else "") + f"{n}. {s.short}", key=f"{p}go_{n}",
@@ -122,7 +122,8 @@ class StepFlow:
                         c2.caption(self.steps[n - 1].waiting)
         hide = [f".st-key-{p}step_{n}" for n in range(1, n_steps + 1) if n != current]
         hide += [f".st-key-{self.intro_key}"] if current > 1 else []
-        st.html("<style>" + ", ".join(hide) + " {display: none !important;}" + phone_row(f".st-key-{p}where") + "</style>")
+        st.html("<style>" + ", ".join(hide) + " {display: none !important;}</style>")
+        st.html("<style>" + phone_row(".st-key-step_buttons") + "</style>")
         counted = ss.setdefault(p + "counted", set())
         if current not in counted:  # how far people get: anonymous, only when counting is on (oem/usage.py)
             counted.add(current)
