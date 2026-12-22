@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Callable
 
 import streamlit as st
 
@@ -131,6 +132,62 @@ class StepFlow:
             from oem.app.common import scroll_to_top
             scroll_to_top(f".st-key-{p}where")
         return current
+
+
+@dataclass(frozen=True)
+class Choice:
+    """One card in a module's "How do you want to start?" row: a button, a pop-over (``body`` draws inside it), or,
+    with ``here``, the default path the page already shows ("You're here")."""
+    emoji: str
+    title: str
+    text: str
+    button: str = ""
+    key: str = ""
+    on_click: Callable | None = None
+    args: tuple = ()
+    popover: str = ""
+    body: Callable | None = None
+    here: bool = False
+
+
+def module_intro(badges: list[str], sentence: str) -> None:
+    """Under a module's heading: a few short badges (how long, what's required, privacy) and one sentence on what the
+    module is for. Everything else goes in the module's Notes at the bottom (module_notes)."""
+    st.markdown(" ".join(f":blue-badge[{b}]" for b in badges))
+    st.markdown(sentence)
+
+
+def start_choices(choices: list[Choice], question: str = "How do you want to start?") -> None:
+    """One row of cards in place of separate notes and boxes: the ways into a module (four columns, so cards keep the
+    same width in every module)."""
+    choices = [c for c in choices if c]
+    if not choices:
+        return
+    st.markdown(f"**{question}**")
+    for col, c in zip(st.columns(max(4, len(choices))), choices):
+        with col.container(border=True):
+            st.markdown(f"{c.emoji} **{c.title}**")
+            st.caption(c.text)
+            if c.here:
+                st.markdown(":green-badge[:material/arrow_downward: You're here]")
+            elif c.popover:
+                with st.popover(c.popover, use_container_width=True):
+                    if c.body:
+                        c.body()
+            elif c.button:
+                st.button(c.button, key=c.key, on_click=c.on_click, args=c.args, use_container_width=True)
+
+
+def module_notes(title: str, body: Callable) -> None:
+    """Background for anyone who wants it, at the bottom of a module: a fold-out, closed."""
+    with st.expander(f"Notes: {title}", expanded=False):
+        body()
+
+
+def glossary_note() -> None:
+    """The glossary line, for a module's Notes."""
+    st.markdown("**New to metadata?** *📖 Words HuMeta uses*, in the sidebar, explains every term in plain language. "
+                "For a short note on any box, hover over the :material/help: icon beside it.")
 
 
 def glossary_sidebar() -> None:

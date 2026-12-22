@@ -17,7 +17,8 @@ from oem.app.common import (navigate_to_module, open_profile_proposal, parse_pro
                              render_project_download)
 from oem.app import example as EX
 from oem.app.profile_form import ISSUES_URL, SPEC_URL, current_record, record_form, show_issues, store_record
-from oem.app.steps import Step, StepFlow, glossary_sidebar
+from oem.app.steps import (Choice, Step, StepFlow, glossary_note, glossary_sidebar, module_intro, module_notes,
+                            start_choices)
 
 CONSTRUCT_RULES = {"R1"}  # constructs are completed in Module 3
 
@@ -40,10 +41,9 @@ STEPS = [
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.header("1. Describe Your Study")
-    st.markdown(":blue-badge[:material/format_list_numbered: 7 short steps] "
-                ":blue-badge[:material/check: Only questions marked * are required]")
-    st.markdown("Describe your study once, in the shared HuMeta profile, so others can find it and compare it with "
-                "theirs. Your answers are kept as you go; download the project file in Step 7 to keep them.")
+    module_intro([":material/format_list_numbered: 7 short steps", ":material/check: Only questions marked * are required"],
+                 "Describe your study once, in the shared HuMeta profile, so others can find it and compare it with "
+                 "theirs. Your answers are kept as you go; download the project file in Step 7 to keep them.")
     p = profile.load()
     record = current_record()
     flow = StepFlow("m1_", STEPS, example_key=EX.FLAG)
@@ -67,26 +67,15 @@ def _ways_to_start(p) -> None:
     continue from a saved file, or go to Module 7 for data you already have. Hidden during the example."""
     if EX.active():
         return
-    st.markdown("**How do you want to start?**")
-    new, example, saved, data = st.columns(4)
-    with new.container(border=True):
-        st.markdown("✏️ **Start a new study**")
-        st.caption("Begin with Step 1 just below: your field.")
-        st.markdown(":green-badge[:material/arrow_downward: You're here]")
-    with example.container(border=True):
-        st.markdown("🍦 **Try the example**")
-        st.caption("A made-up study, *Love for Ice Cream*, filled in. Your own work is put aside until you stop.")
-        st.button("Try the example", key="example_start_m1", on_click=EX.start, use_container_width=True)
-    with saved.container(border=True):
-        st.markdown("📂 **Continue saved work**")
-        st.caption("Open a project file or a study profile (.humeta.json) you downloaded before.")
-        with st.popover("Open a file", use_container_width=True):
-            _open_saved(p)
-    with data.container(border=True):
-        st.markdown("📚 **Already have data?**")
-        st.caption("Published or not: upload the data file in Module 7, and HuMeta describes every variable.")
-        st.button("Go to Module 7 →", key="module1_to_module7", on_click=navigate_to_module,
-                  args=("7. Describe Existing Data",), use_container_width=True)
+    start_choices([
+        Choice("✏️", "Start a new study", "Begin with Step 1 just below: your field.", here=True),
+        EX.choice("m1"),
+        Choice("📂", "Continue saved work", "Open a project file or a study profile (.humeta.json) you downloaded "
+               "before.", popover="Open a file", body=lambda: _open_saved(p)),
+        Choice("📚", "Already have data?", "Published or not: upload the data file in Module 7, and HuMeta describes "
+               "every variable.", button="Go to Module 7 →", key="module1_to_module7", on_click=navigate_to_module,
+               args=("7. Describe Existing Data",)),
+    ])
 
 
 def _open_saved(p) -> None:
@@ -113,12 +102,11 @@ def _open_saved(p) -> None:
 
 def _notes(p) -> None:
     """Background that used to sit above the first question: here for anyone who wants it."""
-    with st.expander("Notes: the HuMeta profile, its words, and the standards it matches", expanded=False):
+    def body() -> None:
         st.markdown(f"These steps describe your study in the [HuMeta profile]({SPEC_URL}) (version {p.version}), the "
                     "shared description that makes studies findable and comparable. Questions that aren't required "
                     "are folded under **More details** in each step.")
-        st.markdown("**New to metadata?** *📖 Words HuMeta uses*, in the sidebar, explains every term in plain "
-                    "language. For a short note on any box, hover over the :material/help: icon beside it.")
+        glossary_note()
         st.markdown("**Field questions.** The questions for each field (Step 5) are starting points, to be developed "
                     f"with researchers in each field. [Suggest changes on GitHub]({ISSUES_URL}).")
         st.markdown("**Matching other standards.** Hover over the **?** next to any question to see its definition and "
@@ -128,6 +116,7 @@ def _notes(p) -> None:
                     f"[GitHub]({ISSUES_URL}).")
         st.markdown("\n".join(f"- **{std['short']}**: [{std['name']}]({std['url']})"
                                for std in p.definition["standards"].values()))
+    module_notes("the HuMeta profile, its words, and the standards it matches", body)
 
 
 def _check_and_save(record: dict, p, publish_disabled: bool, publish_hint: str | None) -> None:
