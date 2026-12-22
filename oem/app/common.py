@@ -605,7 +605,12 @@ def render_help_box() -> None:
     if opened and not st.session_state.get("_help_counted"):
         st.session_state["_help_counted"] = True
         usage.count(usage.path("link", "help"), event=True)
-    with st.expander("🙋 Help shape HuMeta: 10 minutes, no coding", expanded=opened):
+    # A warm, tinted box so it reads as an invitation, not a fold-out among the module buttons (see-through colours,
+    # for light and dark themes alike)
+    st.html("<style>.st-key-help_box details{background:rgba(255,183,0,.14);border:1px solid rgba(214,140,0,.55);"
+            "border-radius:.6rem;} .st-key-help_box summary p{font-weight:700;font-size:1rem;}"
+            ".st-key-help_box summary:hover{background:rgba(255,183,0,.22);}</style>")
+    with st.container(key="help_box"), st.expander("🙋 Help shape HuMeta: 10 minutes, no coding", expanded=opened):
         st.caption("For STEMEd+ members, and any education, social science, or arts & humanities researcher.")
         st.markdown("**Right here, no GitHub account needed**")
         st.button("🍦 Try the example, then tell us one confusing thing", key="help_example", on_click=navigate_to_module,

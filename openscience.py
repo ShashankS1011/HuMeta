@@ -50,13 +50,15 @@ if "module" in st.query_params and not st.session_state.get("_opened_from_link")
 with st.sidebar:
     st.button(ABOUT, key="nav_about", use_container_width=True, on_click=navigate_to_module, args=(ABOUT,),
               type="primary" if st.session_state["app_mode"] == ABOUT else "secondary")
+    # Right under About this app, where people look first: what HuMeta is, and small ways to help
+    st.link_button("📖 About HuMeta and how to take part", HUMETA_PAGE, use_container_width=True)
+    render_help_box()
     for part, info in PARTS.items():
         st.markdown(f"**{part}**")
         st.caption(info["about"])
         for module in info["modules"]:
             st.button(module, key=f"nav_{module}", use_container_width=True, on_click=navigate_to_module,
                       args=(module,), type="primary" if st.session_state["app_mode"] == module else "secondary")
-    render_help_box()
 app_mode = st.session_state["app_mode"]
 scroll_to_top_on_new_module(app_mode)
 usage.count_module(app_mode)  # anonymous counts, only when GOATCOUNTER_TOKEN is set (oem/usage.py)
@@ -127,7 +129,6 @@ with st.sidebar:
                "[Terms of service](https://stemedplus.github.io/HuMeta/terms/)")
 
     st.divider()
-    st.markdown(f"📖 **[About HuMeta and how to take part]({HUMETA_PAGE})**")
     st.caption("💬 Trying the app? Use **Send feedback about this page** at the bottom of any page, or share an "
                "idea about HuMeta as a whole here. No GitHub account needed.")
     render_feedback_box(feedback.OVERALL, title="💡 Suggest an idea for HuMeta", divider=False, kind="idea")
