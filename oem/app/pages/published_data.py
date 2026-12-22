@@ -32,7 +32,7 @@ from oem import naming
 from oem import measures_template as MT
 from oem import published as PD
 from oem import recommend as R
-from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
+from oem.app.steps import Step, StepFlow, glossary_note, glossary_sidebar, module_intro, module_notes
 from oem.app.common import (notify_token, open_review_pull_request, public_submission_warning, render_credit_fields,
                             render_notify_field)
 from oem.app.profile_form import library
@@ -69,7 +69,11 @@ def _profile():
 
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
-    st.title("7. Describe Existing Data")
+    st.header("7. Describe Existing Data")
+    module_intro([":material/schedule: 10–45 minutes", ":material/lock: Your files stay in this session"],
+                 "For data already collected, published or not: upload the data file, and the paper or report if there "
+                 "is one. HuMeta proposes a name, label, construct, and item wording for every column; you check each "
+                 "one and download metadata to deposit with the data.")
     _open_card_link()
     if st.session_state.get(K + "example"):
         _example_banner()
@@ -79,22 +83,22 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
         st.warning("✏️ " + st.session_state[K + "card_error"])
     flow = StepFlow(K, STEPS)  # where you are: filled in at the end, once HuMeta knows how far you can go
     with st.container(key=flow.intro_key):  # shown with Step 1 only
-        st.markdown(
-            "Already have data? Use this module for any study whose data are already collected: **published or not**, "
-            "including finished studies still being written up and theses. Upload the **data file** and, if there is "
-            "one, the **paper or report**. HuMeta proposes a name, label, construct, response scale and item wording for "
-            "every column; you check each one; and you download metadata to deposit with the data. Anything new "
-            "(constructs, instruments, scales) can then go to the HuMeta Library for review.")
-        st.info("🔒 Your files stay in this session. HuMeta doesn't store them or send them anywhere. A Library "
-                "suggestion (the last step, optional) carries metadata only: names, labels, item wording, and counts.")
         if not st.session_state.get(K + "example"):
             _start()
-        _what_you_need()
-        glossary_hint()
-        st.divider()
     glossary_sidebar()
     _steps(flow, publish_disabled, publish_hint)
     flow.finish()  # not reached after an error: then every step shows, as before
+    module_notes("what you upload and get back, privacy, and the words HuMeta uses", _notes)
+
+
+def _notes() -> None:
+    st.markdown("Use this module for any study whose data are already collected: **published or not**, including "
+                "finished studies still being written up and theses. Anything new (constructs, instruments, scales) "
+                "can go to the HuMeta Library for review in the last step.")
+    st.markdown("🔒 **Your files stay in this session.** HuMeta doesn't store them or send them anywhere. A Library "
+                "suggestion (the last step, optional) carries metadata only: names, labels, item wording, and counts.")
+    _what_you_need()
+    glossary_note()
 
 
 def _steps(flow: StepFlow, publish_disabled: bool, publish_hint: str | None) -> None:
@@ -376,28 +380,35 @@ def _uploader(label: str, **kw):
 
 
 def _start() -> None:
-    """What do you have? Says what HuMeta will ask for and roughly how long it takes; or try the made-up example."""
+    """How do you want to start? What you have (it says what HuMeta will ask for and roughly how long it takes), the
+    made-up example, or updating a Library card."""
     ss = st.session_state
-    with st.container(border=True):
-        st.markdown("#### What do you have?")
-        c1, c2 = st.columns([3, 2])
-        with c1:
-            choice = st.radio("What do you have?", list(START), key=K + "start", format_func=lambda k: START[k][0],
-                              label_visibility="collapsed", on_change=_on_start)
-            what, minutes, _ = START[choice][1:]
-            st.caption(f"{what} **Roughly {minutes}.** You can save your answers and come back.")
-        with c2:
-            st.markdown("**New to this?** Try HuMeta first with made-up data: every step, nothing to upload.")
+    st.markdown("**How do you want to start?**")
+    have, example, card = st.columns([2, 1, 1])
+    with have.container(border=True):
+        st.markdown("📂 **What do you have?**")
+        choice = st.radio("What do you have?", list(START), key=K + "start", format_func=lambda k: START[k][0],
+                          label_visibility="collapsed", on_change=_on_start)
+        what, minutes, _ = START[choice][1:]
+        st.caption(f"{what} **Roughly {minutes}.** You can save your answers and come back.")
+        st.markdown(":green-badge[:material/arrow_downward: Then Step 1, just below]")
+    with example.container(border=True):
+        st.markdown("🍦 **Try the example**")
+        st.caption("Made-up data: every step, nothing to upload.")
+        if st.button("Try it with made-up data", key=K + "example_on", use_container_width=True):
+            _reset(rerun=False)
+            ss[K + "example"] = True
+            ss[K + "route"] = GUIDED
+            ss[K + "answers"] = json.loads((EXAMPLES / "ice-cream-answers.json").read_text())
+            ss[K + "title"] = "Love for ice cream (made-up example data)"
+            ss[K + "authors"] = "Example, Rosa\nSample, Sam"
+            usage.count(usage.path(ss.get("app_mode", ""), "try-the-example"), event=True)
+            st.rerun()
+    with card.container(border=True):
+        st.markdown("🗂️ **Updating a Library card?**")
+        st.caption("Upload the humeta.json from your deposit, and Step 3 starts from what it says.")
+        with st.popover("Upload humeta.json", use_container_width=True):
             _card_upload()
-            if st.button("🍦 Try it with made-up data", key=K + "example_on"):
-                _reset(rerun=False)
-                ss[K + "example"] = True
-                ss[K + "route"] = GUIDED
-                ss[K + "answers"] = json.loads((EXAMPLES / "ice-cream-answers.json").read_text())
-                ss[K + "title"] = "Love for ice cream (made-up example data)"
-                ss[K + "authors"] = "Example, Rosa\nSample, Sam"
-                usage.count(usage.path(ss.get("app_mode", ""), "try-the-example"), event=True)
-                st.rerun()
 
 
 def _open_card_link() -> None:
@@ -415,7 +426,7 @@ def _open_card_link() -> None:
         return
     except Exception:  # noqa: BLE001 - network: the researcher can upload the file instead
         ss[K + "card_error"] = ("HuMeta couldn't read that deposit's humeta.json just now. Download it from your deposit "
-                                "and upload it under *What do you have?*.")
+                                "and upload it under *Updating a Library card?*.")
         return
     usage.count(usage.path(ss.get("app_mode", ""), "card-link"), event=True)
     _load_card(record, f"STEMEd+ Library record {rid}")
@@ -424,9 +435,7 @@ def _open_card_link() -> None:
 def _card_upload() -> None:
     """Updating a Library card? Upload the deposit's humeta.json: Step 3 starts from what it says."""
     ss = st.session_state
-    st.markdown("**Updating a Library card?** Upload the `humeta.json` from your deposit, and Step 3 starts from "
-                "what it says.")
-    upload = st.file_uploader("humeta.json", type=["json"], key=K + "card_file", label_visibility="collapsed")
+    upload = st.file_uploader("humeta.json", type=["json"], key=K + "card_file")
     if upload is None:
         return
     seen = hashlib.sha256(upload.getvalue()).hexdigest()
