@@ -19,7 +19,7 @@ from oem import datasets as D
 from oem.app.common import load_published_summaries, navigate_to_module
 from oem.app import example as EX
 from oem.app.profile_form import current_record, library
-from oem.app.steps import glossary_hint, glossary_sidebar
+from oem.app.steps import Choice, glossary_note, glossary_sidebar, module_intro, module_notes, start_choices
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -44,16 +44,19 @@ def _catalog() -> dict | None:
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.header("🔎 Find Related Data")
-    EX.offer("m6")
-    st.markdown(
-        "Find data sets in the [STEMEd+ Commons Library](" + D.DATA_COLLECTION_URL + ") that used the same surveys "
-        "(instruments), ideas (constructs), or theories as your study, or that have the variables you need. The data "
-        "stay in the Library; follow a link to see each deposit and its terms. Four tabs:\n\n"
-        "* **Related to my study**: data sets that share something with your study profile.\n"
-        "* **Find variables across studies**: search for a variable, such as age or belonging, and request it from "
-        "several data sets at once.\n"
-        "* **All datasets** and **Shared study summaries**: browse everything.")
-    glossary_hint()
+    module_intro([":material/tab: 4 tabs", ":material/public: Data stay in the Library"],
+                 "Find data sets in the [STEMEd+ Commons Library](" + D.DATA_COLLECTION_URL + ") that used the same "
+                 "surveys, ideas, or theories as your study, or that have the variables you need.")
+    if not EX.active():
+        start_choices([
+            Choice("🔎", "Search below", "Start with **Related to my study**, or search for a variable such as age or "
+                   "belonging.", here=True),
+            EX.choice("m6"),
+            None if current_record() is not None else
+            Choice("📝", "No study profile yet?", "Describe your study in Module 1 to see data sets related to it.",
+                   button="Go to Module 1", key="m6_start_to_m1", on_click=navigate_to_module,
+                   args=("1. Describe Your Study",)),
+        ])
     glossary_sidebar()
     tab_related, tab_variables, tab_all, tab_summaries = st.tabs(
         ["Related to my study", "Find variables across studies", "All datasets", "Shared study summaries"])
@@ -120,6 +123,17 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                 "Variables": len((item.get("study_metadata") or {}).get("variables", []) or []),
                 "Shared": item.get("published_at", ""),
             } for item in summaries]), use_container_width=True, hide_index=True)
+    module_notes("the four tabs, and the words HuMeta uses", _notes)
+
+
+def _notes() -> None:
+    st.markdown("* **Related to my study**: data sets that share a survey (instrument), idea (construct), or theory "
+                "with your study profile.\n"
+                "* **Find variables across studies**: search for a variable, such as age or belonging, and request it "
+                "from several data sets at once.\n"
+                "* **All datasets** and **Shared study summaries**: browse everything.\n\n"
+                "The data stay in the Library: follow a link to see each deposit and its terms.")
+    glossary_note()
 
 
 def _dataset_card(ds: dict, why: str) -> None:
