@@ -24,6 +24,10 @@ See [ROADMAP.md](ROADMAP.md) for where the project is heading.
 
 ## Getting set up
 
+The quickest way: [open HuMeta in GitHub Codespaces](https://codespaces.new/stemedplus/HuMeta?quickstart=1). It
+installs everything and opens the portal in your browser, with nothing to install on your computer
+(`.devcontainer/devcontainer.json`). To work on your own computer instead:
+
 ```bash
 git clone https://github.com/stemedplus/HuMeta.git
 cd HuMeta
