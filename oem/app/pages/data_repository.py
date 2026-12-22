@@ -21,7 +21,8 @@ from oem import profile
 from oem.app.common import navigate_to_module
 from oem.app.common import LICENSE_HELP
 from oem.app import example as EX
-from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
+from oem.app.steps import (Choice, Step, StepFlow, glossary_note, glossary_sidebar, module_intro, module_notes,
+                            start_choices)
 from oem.app.profile_form import LICENSE_URLS, LICENSES, current_record, library, show_issues, store_record
 
 
@@ -42,28 +43,27 @@ STEPS = [
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.header("📦 Deposit Data in the STEMEd+ Commons Library")
+    module_intro([":material/format_list_numbered: 6 steps", ":material/lock: The portal never receives your data"],
+                 "Share your data in the STEMEd+ Commons Library's [Data collection](" + D.DATA_COLLECTION_URL + "): "
+                 "it gets a DOI (a permanent link), restricted files stay restricted, and it's linked to the surveys, "
+                 "ideas, and theories you used so others can find it.")
     flow = StepFlow("m4_", STEPS, example_key=EX.FLAG)
-    with st.container(key=flow.intro_key):  # shown with Step 1 only
-        EX.offer("m4")
-        st.markdown(
-            "Six steps to share your data in the [STEMEd+ Commons Library's Data collection](" + D.DATA_COLLECTION_URL
-            + "). It gives your data set a DOI (a permanent link), keeps restricted files restricted, and links it to "
-            "the surveys, ideas, and theories you used, so others can find it from the [HuMeta Library]("
-            + D.DATASETS_PAGE_URL + ").")
-        st.info(
-            "🔒 **The portal never receives your data.** You upload your files directly to the STEMEd+ Commons Library. "
-            "To analyze data you can't share, use Module 5: files are read in memory for your session only.")
-        glossary_hint()
-    glossary_sidebar()
-
     record = current_record()
+    with st.container(key=flow.intro_key):  # shown with Step 1 only
+        if not EX.active():
+            start_choices([
+                Choice("📦", "Prepare your deposit", "Begin with Step 1 just below.", here=True)
+                if record is not None else
+                Choice("📝", "Describe your study first", "Your deposit is linked through your study profile: start it "
+                       "in Module 1, add what you used in Modules 2 and 3, then come back.", button="Go to Module 1",
+                       key="m4_to_m1", on_click=navigate_to_module, args=("1. Describe Your Study",)),
+                EX.choice("m4"),
+                Choice("🔎", "See what's been shared", "Data sets already in the Library, with the surveys and ideas "
+                       "they used.", button="Browse the datasets ↗", link=D.DATASETS_PAGE_URL),
+            ])
+    glossary_sidebar()
     if record is None:
-        st.subheader("Describe your study first")
-        st.write("Your deposit is linked through your study profile. Start it in Module 1, add the constructs and "
-                 "instruments you used (Modules 2 and 3), then come back here.")
-        st.button("Go to 1. Describe Your Study", key="m4_to_m1", on_click=navigate_to_module,
-                  args=("1. Describe Your Study",))
-        _browse_link()
+        module_notes("your data's privacy, and the words HuMeta uses", _notes)
         return
 
     lib = library()
@@ -143,6 +143,15 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
                            file_name=f"{slug}-humeta-keywords.txt", mime="text/plain", key="m4_dl_keywords",
                            disabled=not keywords)
     flow.finish()
+    module_notes("your data's privacy, and the words HuMeta uses", _notes)
+
+
+def _notes() -> None:
+    st.markdown("🔒 **The portal never receives your data.** You upload your files directly to the STEMEd+ Commons "
+                f"Library. Once deposited, they're listed on the [HuMeta Library]({D.DATASETS_PAGE_URL}) with the "
+                "surveys, ideas, and theories they used. To analyze data you can't share, use Module 5: files are read "
+                "in memory for your session only.")
+    glossary_note()
 
 
 def _choose_license(record: dict) -> None:
