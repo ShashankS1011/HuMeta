@@ -24,7 +24,8 @@ from oem import study_pdf
 from oem.app.common import current_project, navigate_to_module, render_project_download
 from oem.app import example as EX
 from oem.app.profile_form import SPEC_URL, current_record, library, show_issues, store_record
-from oem.app.steps import Step, StepFlow, glossary_hint, glossary_sidebar
+from oem.app.steps import (Choice, Step, StepFlow, glossary_note, glossary_sidebar, module_intro, module_notes,
+                            start_choices)
 
 
 STEPS = [
@@ -43,22 +44,27 @@ STEPS = [
 
 def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None) -> None:
     st.header("3. Check, Register & Export")
+    module_intro([":material/format_list_numbered: 4 steps", ":material/check: Registering for a DOI is optional"],
+                 "List what your study measures, check your study profile against the HuMeta rules for responsible "
+                 "sharing, register it for a DOI if you like, and download its description for DOI services, data "
+                 "archives, and ERIC.")
     p = profile.load()
     lib = library()
     record = current_record()
     flow = StepFlow("m3_", STEPS, example_key=EX.FLAG)
     with st.container(key=flow.intro_key):  # shown with Step 1 only
-        EX.offer("m3")
-        st.markdown(
-            f"Four steps: list **what your study measures**, **check** your study profile against the [HuMeta]({SPEC_URL}) "
-            "rules for responsible sharing, **register** the study for a DOI if you like, and **download** its "
-            "description in the formats DOI services (DataCite), data archives (DDI), and ERIC read.")
-        glossary_hint()
+        if not EX.active():
+            start_choices([
+                Choice("✅", "Check your study", "Begin with Step 1 just below: what your study measures.", here=True)
+                if record is not None else
+                Choice("📝", "Describe your study first", "This module checks and exports your study profile, so it "
+                       "starts in Module 1.", button="Go to Module 1", key="m3_to_m1", on_click=navigate_to_module,
+                       args=("1. Describe Your Study",)),
+                EX.choice("m3"),
+            ])
     glossary_sidebar()
     if record is None:
-        st.info("Start with your study profile in Module 1.")
-        st.button("Go to 1. Describe Your Study", key="m3_to_m1", on_click=navigate_to_module,
-                  args=("1. Describe Your Study",))
+        module_notes("the rules and formats, and the words HuMeta uses", _notes)
         return
 
     construct_labels = {c["label"]: cid for cid, c in lib.constructs.items()}
@@ -67,6 +73,15 @@ def render(*, signed_in: bool, publish_disabled: bool, publish_hint: str | None)
     instrument_names = {iid: label for label, iid in instrument_labels.items()}
     _steps(flow, record, p, lib, construct_labels, construct_names, instrument_labels, instrument_names)
     flow.finish()
+    module_notes("the rules and formats, and the words HuMeta uses", _notes)
+
+
+def _notes() -> None:
+    st.markdown(f"Step 2 checks your study profile against the [HuMeta profile]({SPEC_URL})'s rules for responsible "
+                "sharing: consent, de-identification, review, and Indigenous data governance (CARE). Step 4 downloads "
+                "its description in the formats DOI services (DataCite), data archives (DDI), and ERIC read, and as "
+                "HuMeta JSON.")
+    glossary_note()
 
 
 def _steps(flow, record, p, lib, construct_labels, construct_names, instrument_labels, instrument_names) -> None:
