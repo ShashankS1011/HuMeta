@@ -135,17 +135,7 @@ def record_form(record: dict, flow) -> dict | None:
         if set(chosen) != set(active):
             store_record(profile.apply_start_choices(record, chosen, p), reset_widgets=True)
             st.rerun()
-        st.caption("The field questions are starting points, to be developed with researchers in each field. "
-                   f"[Suggest changes on GitHub]({ISSUES_URL}).")
-        with st.expander("How the questions match other metadata standards", expanded=False):
-            st.markdown(
-                "Hover over the **?** next to any field to see its definition and the standards it matches "
-                "(exact, close, or related match), so records stay compatible with tools that already use them. "
-                "Fields with no match are defined by the HuMeta profile. Some matches are marked as seeking "
-                f"expert input; if you know the standard, please comment on [GitHub]({ISSUES_URL})."
-            )
-            st.markdown("\n".join(f"- **{std['short']}**: [{std['name']}]({std['url']})"
-                                     for std in p.definition["standards"].values()))
+        # Notes on the field questions and on matching other standards: at the bottom of Module 1 (study_profile._notes)
         if not chosen:
             return None  # the later steps wait for a field
 
