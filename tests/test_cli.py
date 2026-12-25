@@ -119,7 +119,7 @@ def write_project(tmp_path, record=None, file_format="humeta-project", name="stu
     project = {
         "format": file_format,
         "version": 1,
-        "study": example_record() if record is None else record,
+        "profile_record": example_record() if record is None else record,
         "answers": {},
         "sources": {},
     }
@@ -152,7 +152,7 @@ def test_validate_legacy_project_file(tmp_path, capsys):
 def test_project_file_without_a_study_record_exits_with_status_two(tmp_path, capsys):
     path = write_project(tmp_path, record=None)
     project = json.loads(path.read_text(encoding="utf-8"))
-    del project["study"]
+    del project["profile_record"]
     path.write_text(json.dumps(project), encoding="utf-8")
 
     assert main(["validate", str(path)]) == 2
@@ -164,3 +164,11 @@ def test_humeta_file_with_an_unknown_format_exits_with_status_two(tmp_path, caps
 
     assert main(["validate", str(path)]) == 2
     assert "not a HuMeta project file" in capsys.readouterr().err
+
+
+
+def test_validate_shipped_example_project(capsys):
+    path = Path(__file__).parents[1] / "oem" / "examples" / "ice-cream-project.json"
+
+    assert main(["validate", str(path)]) == 0
+    assert "valid" in capsys.readouterr().out
