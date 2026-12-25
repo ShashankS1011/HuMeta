@@ -941,6 +941,7 @@ def to_schema_org(record: dict, lib: Library | None = None, profile: Profile | N
                    "url": CONSTRUCTS_URI + c["construct_id"]}
                   for c in s.get("constructs", []) if c.get("construct_id") in lib.constructs],
     }
+    out["funding"] = [{"@type": "Grant", "funder": {"@type": "Organization", "name": f["funder_name"]}, **({"identifier": f["award_number"]} if f.get("award_number") else {})} for f in res.get("funding") or []]
     identifier = res.get("identifier") or {}
     if identifier.get("value"):
         value, id_type = identifier["value"], identifier.get("type") or "identifier"
@@ -954,6 +955,10 @@ def to_schema_org(record: dict, lib: Library | None = None, profile: Profile | N
         citations.append(_doi_url(r["identifier"]) if r.get("identifier_type") == "DOI" else r["identifier"])
     if citations:
         out["citation"] = citations
+    if out["@type"] == "ResearchProject":
+        out["member"] = out.pop("creator", [])
+        allowed = {"@context", "@type", "@id", "name", "description", "url", "identifier", "member", "funder", "funding", "spatialCoverage", "temporalCoverage", "about", "keywords", "citation", "license"}
+        out = {k: v for k, v in out.items() if k in allowed}
     return {k: v for k, v in out.items() if v not in (None, [], "")}
 
 
