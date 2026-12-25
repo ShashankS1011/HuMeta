@@ -511,3 +511,19 @@ def test_profile_check_names_each_question_and_where_it_is():
     text = " ".join(describe_issue(i) for i in profile.validate(record))
     assert "**Identifiability** (Module 1, Step 6 · Ethics, consent, and access): This question needs an answer." in text
     assert "study.ethics" not in text
+
+
+
+def test_schema_org_doi_links_keep_one_resolver_prefix(lib, p):
+    record = copy.deepcopy(EXAMPLE)
+    record["resource"]["identifier"]["value"] = "https://doi.org/10.5072/example-humeta-1"
+    record["resource"]["related"] = [
+        {
+            "identifier": "doi:10.1234/example.paper",
+            "identifier_type": "DOI",
+            "relation": "IsSupplementTo",
+        }
+    ]
+    data = profile.to_schema_org(record, lib, p)
+    assert data["@id"] == data["url"] == "https://doi.org/10.5072/example-humeta-1"
+    assert data["citation"] == ["https://doi.org/10.1234/example.paper"]
