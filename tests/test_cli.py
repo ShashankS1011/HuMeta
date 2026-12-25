@@ -111,3 +111,56 @@ def test_unreadable_and_malformed_records_exit_with_status_two(tmp_path, capsys)
     assert main(["validate", str(tmp_path / "missing.json")]) == 2
     assert main(["validate", str(malformed)]) == 2
     assert capsys.readouterr().err.count("error:") == 2
+
+
+
+def write_project(tmp_path, record=None, file_format="humeta-project", name="study.humeta"):
+    path = tmp_path / name
+    project = {
+        "format": file_format,
+        "version": 1,
+        "study": example_record() if record is None else record,
+        "answers": {},
+        "sources": {},
+    }
+    path.write_text(json.dumps(project), encoding="utf-8")
+    return path
+
+
+def test_validate_project_file(tmp_path, capsys):
+    path = write_project(tmp_path)
+
+    assert main(["validate", str(path)]) == 0
+    assert "valid" in capsys.readouterr().out
+
+
+def test_export_project_file(tmp_path, capsys):
+    path = write_project(tmp_path)
+
+    assert main(["export", str(path), "--format", "datacite-json"]) == 0
+    output = json.loads(capsys.readouterr().out)
+    assert output["titles"][0]["title"]
+
+
+def test_validate_legacy_project_file(tmp_path, capsys):
+    path = write_project(tmp_path, file_format="oem-project")
+
+    assert main(["validate", str(path)]) == 0
+    assert "valid" in capsys.readouterr().out
+
+
+def test_project_file_without_a_study_record_exits_with_status_two(tmp_path, capsys):
+    path = write_project(tmp_path, record=None)
+    project = json.loads(path.read_text(encoding="utf-8"))
+    del project["study"]
+    path.write_text(json.dumps(project), encoding="utf-8")
+
+    assert main(["validate", str(path)]) == 2
+    assert "no study record" in capsys.readouterr().err
+
+
+def test_humeta_file_with_an_unknown_format_exits_with_status_two(tmp_path, capsys):
+    path = write_project(tmp_path, file_format="something-else")
+
+    assert main(["validate", str(path)]) == 2
+    assert "not a HuMeta project file" in capsys.readouterr().err
