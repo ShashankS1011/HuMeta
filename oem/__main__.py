@@ -26,7 +26,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from oem import profile
+from oem import ddi, profile
 from oem.vocab import LEGACY_PROJECT_FILE_FORMATS, PROJECT_FILE_FORMAT
 
 EXPORT_FORMATS = ("datacite-json", "datacite-xml", "ddi")
@@ -97,7 +97,7 @@ def _export_text(record: dict, export_format: str) -> str:
         return json.dumps(profile.to_datacite_json(record), indent=2) + "\n"
     if export_format == "datacite-xml":
         return profile.to_datacite_xml(record)
-    return profile.to_ddi(record)
+    return ddi.to_ddi_codebook_xml(record)
 
 
 def _run_export(path: Path, export_format: str, output: Path | None) -> int:
@@ -115,7 +115,7 @@ def _run_export(path: Path, export_format: str, output: Path | None) -> int:
     try:
         text = _export_text(record, export_format)
     except ValueError as exc:
-        raise CliError(str(exc)) from exc
+        print(f"error: {exc}", file=sys.stderr)        return 1
     if output is None:
         sys.stdout.write(text)
         return 0
