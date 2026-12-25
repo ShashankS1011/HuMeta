@@ -94,10 +94,10 @@ def _run_validate(path: Path) -> int:
 
 def _export_text(record: dict, export_format: str) -> str:
     if export_format == "datacite-json":
-        return json.dumps(profile.to_datacite(record), indent=2) + "\n"
+        return json.dumps(profile.to_datacite_json(record), indent=2) + "\n"
     if export_format == "datacite-xml":
-        return profile.datacite_xml(record)
-    return ddi.to_ddi_xml(record)
+        return profile.to_datacite_xml(record)
+    return ddi.to_ddi(record)
 
 
 def _run_export(path: Path, export_format: str, output: Path | None) -> int:
