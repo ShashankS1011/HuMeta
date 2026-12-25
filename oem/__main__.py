@@ -115,7 +115,8 @@ def _run_export(path: Path, export_format: str, output: Path | None) -> int:
     try:
         text = _export_text(record, export_format)
     except ValueError as exc:
-        print(f"error: {exc}", file=sys.stderr)        return 1
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     if output is None:
         sys.stdout.write(text)
         return 0
