@@ -879,6 +879,13 @@ def to_datacite_json(record: dict, lib: Library | None = None, profile: Profile 
     return out
 
 
+def _doi_url(value: str) -> str:
+    doi = value.strip()
+    for prefix in ("https://doi.org/", "http://doi.org/", "doi:"):
+        doi = doi.removeprefix(prefix)
+    return f"https://doi.org/{doi}"
+
+
 def to_schema_org(record: dict, lib: Library | None = None, profile: Profile | None = None,
                   resource_type: str | None = None) -> dict:
     """schema.org JSON-LD for a study or dataset, for search engines and catalogs.
@@ -939,12 +946,12 @@ def to_schema_org(record: dict, lib: Library | None = None, profile: Profile | N
         value, id_type = identifier["value"], identifier.get("type") or "identifier"
         out["identifier"] = {"@type": "PropertyValue", "propertyID": id_type, "value": value}
         if id_type == "DOI":
-            out["@id"] = out["url"] = f"https://doi.org/{value}"
+            out["@id"] = out["url"] = _doi_url(value)
         elif id_type == "URL":
             out["@id"] = out["url"] = value
     citations = []
     for r in res.get("related") or []:
-        citations.append(f"https://doi.org/{r['identifier']}" if r.get("identifier_type") == "DOI" else r["identifier"])
+        citations.append(_doi_url(r["identifier"]) if r.get("identifier_type") == "DOI" else r["identifier"])
     if citations:
         out["citation"] = citations
     return {k: v for k, v in out.items() if v not in (None, [], "")}
