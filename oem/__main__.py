@@ -4,9 +4,14 @@
 
 Examples:
     python -m oem validate record.json
-    python -m oem export record.json --format datacite-json
+    python -m oem validate study.humeta
+    python -m oem export study.humeta --format datacite-json
     python -m oem export record.json --format datacite-xml --output record.xml
     python -m oem export record.json --format ddi --output record.ddi.xml
+
+A record JSON file and a HuMeta project file are both accepted. A project
+file holds the study record beside the answers and sources gathered in the
+app, and the study record is the part that is validated and exported.
 
 Validation errors make the command exit with status 1. Files that cannot be
 read or parsed, and output files that cannot be written, exit with status 2.
@@ -22,12 +27,26 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from oem import ddi, profile
+from oem.vocab import LEGACY_PROJECT_FILE_FORMATS, PROJECT_FILE_FORMAT
 
 EXPORT_FORMATS = ("datacite-json", "datacite-xml", "ddi")
+PROJECT_FILE_FORMATS = (PROJECT_FILE_FORMAT, *LEGACY_PROJECT_FILE_FORMATS)
 
 
 class CliError(Exception):
     """An input or output problem that should be reported without a traceback."""
+
+
+def _record_from_project(data: dict, path: Path) -> dict:
+    if data.get("format") not in PROJECT_FILE_FORMATS:
+        raise CliError(
+            f"cannot read {path}: not a HuMeta project file "
+            f"(expected format {PROJECT_FILE_FORMAT!r})"
+        )
+    study = data.get("study")
+    if not isinstance(study, dict):
+        raise CliError(f"cannot read {path}: the project file has no study record")
+    return study
 
 
 def _load_record(path: Path) -> dict:
@@ -36,12 +55,17 @@ def _load_record(path: Path) -> dict:
     except OSError as exc:
         raise CliError(f"cannot read {path}: {exc.strerror or exc}") from exc
     try:
-        record = json.loads(text)
+        data = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise CliError(f"cannot parse {path} as JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}") from exc
-    if not isinstance(record, dict):
-        raise CliError(f"cannot validate {path}: the record must be a JSON object")
-    return record
+        raise CliError(
+            f"cannot parse {path} as JSON: {exc.msg} "
+            f"at line {exc.lineno}, column {exc.colno}"
+        ) from exc
+    if not isinstance(data, dict):
+        raise CliError(f"cannot validate {path}: the top level must be a JSON object")
+    if path.suffix.lower() == ".humeta" or data.get("format") in PROJECT_FILE_FORMATS:
+        return _record_from_project(data, path)
+    return data
 
 
 def _format_issue(issue: profile.Issue) -> str:
@@ -62,40 +86,33 @@ def _run_validate(path: Path) -> int:
     for issue in [*errors, *warnings]:
         print(_format_issue(issue))
     if errors:
+        print(f"{path}: {len(errors)} error(s), {len(warnings)} warning(s)")
         return 1
-    if not warnings:
-        print(f"{path}: valid")
+    print(f"{path}: valid ({len(warnings)} warning(s))")
     return 0
 
 
-def _export_text(record: dict, export_format: str, resource_type: str | None) -> str:
+def _export_text(record: dict, export_format: str) -> str:
     if export_format == "datacite-json":
-        return json.dumps(
-            profile.to_datacite_json(record, resource_type=resource_type),
-            ensure_ascii=False,
-            indent=2,
-        ) + "\n"
+        return json.dumps(profile.to_datacite(record), indent=2) + "\n"
     if export_format == "datacite-xml":
-        return profile.to_datacite_xml(record, resource_type=resource_type).rstrip() + "\n"
-    return ddi.to_ddi_codebook_xml(record).rstrip() + "\n"
+        return profile.datacite_xml(record)
+    return ddi.to_ddi_xml(record)
 
 
-def _run_export(path: Path, export_format: str, output: Path | None, resource_type: str | None) -> int:
-    if export_format == "ddi" and resource_type is not None:
-        raise CliError("--resource-type applies only to DataCite exports")
+def _run_export(path: Path, export_format: str, output: Path | None) -> int:
     record = _load_record(path)
     errors, warnings = _validate(record)
-    for issue in warnings:
+    for issue in [*errors, *warnings]:
         print(_format_issue(issue), file=sys.stderr)
     if errors:
-        for issue in errors:
-            print(_format_issue(issue), file=sys.stderr)
+        print(
+            f"{path}: not exported ({len(errors)} error(s), "
+            f"{len(warnings)} warning(s))",
+            file=sys.stderr,
+        )
         return 1
-    try:
-        text = _export_text(record, export_format, resource_type)
-    except (KeyError, TypeError, ValueError) as exc:
-        print(f"error: cannot export {path}: {exc}", file=sys.stderr)
-        return 1
+    text = _export_text(record, export_format)
     if output is None:
         sys.stdout.write(text)
         return 0
@@ -103,50 +120,54 @@ def _run_export(path: Path, export_format: str, output: Path | None, resource_ty
         output.write_text(text, encoding="utf-8")
     except OSError as exc:
         raise CliError(f"cannot write {output}: {exc.strerror or exc}") from exc
+    print(f"{path}: exported {export_format} to {output}", file=sys.stderr)
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
+def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m oem",
-        description="Validate a HuMeta record or export it as DataCite or DDI metadata.",
+        description="Validate a HuMeta record or export it as metadata.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     validate_parser = subparsers.add_parser(
-        "validate",
-        help="validate a HuMeta record JSON file",
-        description="Validate a HuMeta record. The command exits with status 1 when validation finds errors.",
+        "validate", help="check a record against the HuMeta profile"
     )
-    validate_parser.add_argument("record", type=Path, help="path to a HuMeta record JSON file")
+    validate_parser.add_argument(
+        "path",
+        type=Path,
+        help="path to a HuMeta record JSON file or a .humeta project file",
+    )
 
     export_parser = subparsers.add_parser(
-        "export",
-        help="export a valid HuMeta record",
-        description="Validate a HuMeta record and export it. Invalid records are not exported.",
+        "export", help="export a valid record as DataCite or DDI metadata"
     )
-    export_parser.add_argument("record", type=Path, help="path to a HuMeta record JSON file")
+    export_parser.add_argument(
+        "path",
+        type=Path,
+        help="path to a HuMeta record JSON file or a .humeta project file",
+    )
     export_parser.add_argument(
         "--format",
         choices=EXPORT_FORMATS,
-        required=True,
-        help="export format: DataCite JSON, DataCite XML, or DDI Codebook XML",
+        default="datacite-json",
+        help="metadata format to write (default: datacite-json)",
     )
-    export_parser.add_argument("--output", "-o", type=Path, help="write the export to this file instead of stdout")
     export_parser.add_argument(
-        "--resource-type",
-        choices=profile.RESOURCE_TYPES,
-        help="DataCite resource type override; the record value is used by default",
+        "--output",
+        type=Path,
+        help="write the export to this file instead of standard output",
     )
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    args = _parser().parse_args(argv)
     try:
         if args.command == "validate":
-            return _run_validate(args.record)
-        return _run_export(args.record, args.format, args.output, args.resource_type)
+            return _run_validate(args.path)
+        return _run_export(args.path, args.format, args.output)
     except CliError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
