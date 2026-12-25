@@ -26,10 +26,10 @@ Help is welcome, and you don't need to know metadata standards to start.
   printed and make the command exit with a nonzero status. DataCite XML needs a DOI in the record.
 
   ```bash
-  python -m oem validate standard/humeta/examples/climate-inventory-dataset.json
-  python -m oem export standard/humeta/examples/climate-inventory-dataset.json --format datacite-json
-  python -m oem export standard/humeta/examples/climate-inventory-dataset.json --format datacite-xml --output record.datacite.xml
-  python -m oem export standard/humeta/examples/climate-inventory-dataset.json --format ddi --output record.ddi.xml
+  python -m oem validate oem/examples/ice-cream-project.json
+  python -m oem export oem/examples/ice-cream-project.json --format datacite-json
+  python -m oem export oem/examples/ice-cream-project.json --format datacite-xml --output record.datacite.xml
+  python -m oem export oem/examples/ice-cream-project.json --format ddi --output record.ddi.xml
   ```
 
 - **Checks:** `python -m pytest -v` (opens every page headlessly too) and
