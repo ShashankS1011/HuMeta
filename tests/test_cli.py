@@ -143,7 +143,7 @@ def test_export_project_file(tmp_path, capsys):
 
 
 def test_validate_legacy_project_file(tmp_path, capsys):
-    path = write_project(tmp_path, file_format="oem-project")
+    path = write_project(tmp_path, file_format="openedmetadata-project")
 
     assert main(["validate", str(path)]) == 0
     assert "valid" in capsys.readouterr().out
