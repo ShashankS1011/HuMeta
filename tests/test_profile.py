@@ -527,3 +527,16 @@ def test_schema_org_doi_links_keep_one_resolver_prefix(lib, p):
     data = profile.to_schema_org(record, lib, p)
     assert data["@id"] == data["url"] == "https://doi.org/10.5072/example-humeta-1"
     assert data["citation"] == ["https://doi.org/10.1234/example.paper"]
+
+
+
+def test_schema_org_project_uses_member_and_accepted_properties(lib, p):
+    record = copy.deepcopy(EXAMPLE)
+    record["resource"]["funding"] = [{"funder_name": "Example Foundation", "award_number": "A1"}]
+    data = profile.to_schema_org(record, lib, p, resource_type="StudyRegistration")
+    assert data["@type"] == "ResearchProject"
+    assert data["member"]
+    for key in ("creator", "inLanguage", "datePublished", "publisher"):
+        assert key not in data
+    assert data["funding"][0]["@type"] == "Grant"
+    assert data["funding"][0]["funder"]["name"]
