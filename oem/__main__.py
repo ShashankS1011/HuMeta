@@ -4,8 +4,8 @@
 
 Examples:
     python -m oem validate record.json
-    python -m oem validate study.humeta
-    python -m oem export study.humeta --format datacite-json
+    python -m oem validate oem/examples/ice-cream-project.json
+    python -m oem export oem/examples/ice-cream-project.json --format datacite-json
     python -m oem export record.json --format datacite-xml --output record.xml
     python -m oem export record.json --format ddi --output record.ddi.xml
 
@@ -43,7 +43,7 @@ def _record_from_project(data: dict, path: Path) -> dict:
             f"cannot read {path}: not a HuMeta project file "
             f"(expected format {PROJECT_FILE_FORMAT!r})"
         )
-    study = data.get("study")
+    study = data.get("profile_record")
     if not isinstance(study, dict):
         raise CliError(f"cannot read {path}: the project file has no study record")
     return study
